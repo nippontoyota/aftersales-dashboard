@@ -360,6 +360,11 @@ export function KpiModal({
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [branchFilter, setBranchFilter] = useState("");
+  // Paginated the same way the main page's own "All referrals" table already
+  // is (2026-11-30, at the user's request) — this pop-up used to render
+  // every matching row in one long unpaginated scroll.
+  const [page, setPage] = useState(0);
+  const PAGE_SIZE = 50;
 
   const filtered = useMemo(() => {
     const result = rows.filter((r) => {
@@ -388,6 +393,10 @@ export function KpiModal({
     return result;
   }, [rows, fromDate, toDate, branchFilter, title]);
 
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const clampedPage = Math.min(page, pageCount - 1);
+  const paged = filtered.slice(clampedPage * PAGE_SIZE, (clampedPage + 1) * PAGE_SIZE);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
       <div
@@ -414,9 +423,9 @@ export function KpiModal({
                 fromDate={fromDate}
                 toDate={toDate}
                 branchFilter={branchFilter}
-                setFromDate={setFromDate}
-                setToDate={setToDate}
-                setBranchFilter={setBranchFilter}
+                setFromDate={(v) => { setFromDate(v); setPage(0); }}
+                setToDate={(v) => { setToDate(v); setPage(0); }}
+                setBranchFilter={(v) => { setBranchFilter(v); setPage(0); }}
                 branchCodes={branchCodes}
               />
             </div>
@@ -425,16 +434,37 @@ export function KpiModal({
               <div className="flex flex-wrap items-end gap-3">
                 <div className="flex flex-col gap-1">
                   <span className={eyebrow}>From</span>
-                  <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className={`${control} px-2`} />
+                  <input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(0); }} className={`${control} px-2`} />
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className={eyebrow}>To</span>
-                  <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className={`${control} px-2`} />
+                  <input type="date" value={toDate} onChange={(e) => { setToDate(e.target.value); setPage(0); }} className={`${control} px-2`} />
                 </div>
               </div>
             </div>
           )}
-          <ReferralTable rows={filtered} onPhotoClick={onPhotoClick} allBranchCodes={branchCodes} />
+          <ReferralTable rows={paged} onPhotoClick={onPhotoClick} allBranchCodes={branchCodes} />
+          {pageCount > 1 ? (
+            <div className="mt-2 flex items-center justify-end gap-2 text-xs text-fg-muted">
+              <button
+                type="button"
+                disabled={clampedPage === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                className="rounded-md border border-border-strong px-2 py-1 font-medium text-fg hover:bg-surface-2 disabled:opacity-40"
+              >
+                Prev
+              </button>
+              <span>Page {clampedPage + 1} of {pageCount}</span>
+              <button
+                type="button"
+                disabled={clampedPage >= pageCount - 1}
+                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
+                className="rounded-md border border-border-strong px-2 py-1 font-medium text-fg hover:bg-surface-2 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </div>
