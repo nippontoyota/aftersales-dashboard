@@ -36,7 +36,19 @@ export type BillParseResult = {
   /** ISO `YYYY-MM-DD`, from the invoice's own date — bill revenue counts in
    * this month, not the upload month. Null when it can't be read. */
   invoiceDate: string | null;
+  /** True when the PDF carries almost no embedded text layer — a genuine
+   * invoice exported from the billing software always has far more than
+   * this much selectable text, so a near-empty extraction means the file is
+   * actually a scanned/photographed image of a printed copy wrapped in a
+   * PDF, not the original digital PDF. */
+  looksScanned: boolean;
 };
+
+/** A real invoice's text layer (branch/company header, GSTIN, line items,
+ * totals) runs into the hundreds of characters at minimum. A photocopy or
+ * phone photo scanned into a PDF has no text layer at all (or, at most, a
+ * few stray characters), so this threshold has wide margin either way. */
+const MIN_TEXT_LENGTH_FOR_DIGITAL_PDF = 50;
 
 export async function parseBillPdf(buffer: Buffer): Promise<BillParseResult> {
   let text: string;
@@ -47,7 +59,12 @@ export async function parseBillPdf(buffer: Buffer): Promise<BillParseResult> {
     await parser.destroy();
   } catch (err) {
     console.error("[bill-parse] pdf text extraction failed:", err);
-    return { invoiceNumber: null, taxableValue: null, invoiceDate: null };
+    return { invoiceNumber: null, taxableValue: null, invoiceDate: null, looksScanned: false };
+  }
+
+  if (text.replace(/\s+/g, "").length < MIN_TEXT_LENGTH_FOR_DIGITAL_PDF) {
+    console.warn(`[bill-parse] near-empty text layer (${text.length} raw chars) — treating as a scanned copy.`);
+    return { invoiceNumber: null, taxableValue: null, invoiceDate: null, looksScanned: true };
   }
 
   const invoiceNumber = extractInvoiceNumber(text);
@@ -63,7 +80,7 @@ export async function parseBillPdf(buffer: Buffer): Promise<BillParseResult> {
     );
   }
 
-  return { invoiceNumber, taxableValue, invoiceDate };
+  return { invoiceNumber, taxableValue, invoiceDate, looksScanned: false };
 }
 
 /** Reads the invoice's date as ISO `YYYY-MM-DD`. Handles the two Nippon

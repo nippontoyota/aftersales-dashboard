@@ -75,6 +75,15 @@ export async function POST(request: Request) {
       invoiceNumber = parsed.invoiceNumber;
       taxableValue = parsed.taxableValue;
       invoiceDate = parsed.invoiceDate;
+
+      if (parsed.looksScanned) {
+        results.push({
+          fileName,
+          error:
+            "This looks like a scanned or photocopied PDF, not the original digital invoice. Please upload the PDF exported directly from the billing system.",
+        });
+        continue;
+      }
     } catch {
       // extraction failed — fall through to manual check
     }
