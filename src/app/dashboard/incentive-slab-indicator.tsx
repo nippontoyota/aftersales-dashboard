@@ -318,7 +318,7 @@ export function IncentiveSlabIndicator({
                       <div className="font-medium text-fg">Slab {slabNumber}</div>
                       <div className="text-right tabular-nums text-fg">{currencyFull(t)}</div>
                       <div className="text-right text-[11px] font-medium">{statusBadge}</div>
-                      <div className="text-right tabular-nums text-fg-subtle">{currencyFull(projectedEom)}</div>
+                      <div className="text-right tabular-nums text-fg-subtle">{status === "achieved" ? "—" : currencyFull(projectedEom)}</div>
                     </div>
                   );
                 })}
