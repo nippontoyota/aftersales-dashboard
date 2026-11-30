@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { IncentiveSlabTargets } from "@/lib/incentive-slabs/store";
 import { formatCompact } from "@/lib/format";
-import { computePace } from "@/lib/pace";
+import { computePace, type Pace } from "@/lib/pace";
 
 /**
  * Four concentric rings — Slab 1 innermost through Slab 4 outermost —
@@ -143,8 +143,12 @@ export function IncentiveSlabIndicator({
   // specifically (runRatePerDay/requiredRatePerDay below reuse this same
   // call) since projectedEom itself doesn't depend on which target it's
   // compared to.
-  const slab4Pace = date ? computePace(date, actual, slabs.slab4, holidays) : null;
-  const projectedEom = slab4Pace?.projectedEom ?? null;
+  // One computePace() call per slab threshold — runRatePerDay/projectedEom come
+  // out identical across all four (they don't depend on target), only
+  // gap/requiredRatePerDay differ, so this is what lets the modal show "need
+  // X/day" separately for each of Slab 1..4 instead of just Slab 4.
+  const paces = date ? (thresholds.map((t) => computePace(date, actual, t, holidays)) as [Pace, Pace, Pace, Pace]) : null;
+  const projectedEom = paces ? paces[0].projectedEom : null;
   const projected = projectedEom !== null ? computeSlabsAchieved(projectedEom, slabs) : null;
 
   // The "at this rate..." line below the rings (2026-09-18, at the user's
@@ -258,25 +262,32 @@ export function IncentiveSlabIndicator({
                 </div>
               </div>
 
-              {slab4Pace && (
-                <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-surface-2 px-4 py-3 text-xs text-fg-muted">
-                  <span>
+              {paces && (
+                <div className="mb-6 rounded-lg bg-surface-2 px-4 py-3 text-xs text-fg-muted">
+                  <div>
                     Current pace:{" "}
                     <span className="font-semibold text-fg">
-                      {slab4Pace.runRatePerDay !== null ? `${currencyFull(slab4Pace.runRatePerDay)}/working day` : "—"}
+                      {paces[0].runRatePerDay !== null ? `${currencyFull(paces[0].runRatePerDay)}/working day` : "—"}
                     </span>
-                  </span>
-                  {slab4Pace.gap !== null && slab4Pace.gap <= 0 ? (
-                    <span className="font-semibold text-good">Slab 4 achieved</span>
-                  ) : (
-                    <span>
-                      Need{" "}
-                      <span className="font-semibold text-fg">
-                        {slab4Pace.requiredRatePerDay !== null ? `${currencyFull(slab4Pace.requiredRatePerDay)}/working day` : "—"}
-                      </span>{" "}
-                      to hit Slab 4
-                    </span>
-                  )}
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+                    {paces.map((pace, i) => {
+                      const slabNumber = i + 1;
+                      const achieved = pace.gap !== null && pace.gap <= 0;
+                      return (
+                        <div key={slabNumber}>
+                          <div className="text-[10px] uppercase tracking-wide text-fg-faint">Slab {slabNumber}</div>
+                          {achieved ? (
+                            <div className="font-semibold text-good">Achieved</div>
+                          ) : (
+                            <div className="font-semibold text-fg">
+                              {pace.requiredRatePerDay !== null ? `${currencyFull(pace.requiredRatePerDay)}/day` : "—"}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -307,9 +318,7 @@ export function IncentiveSlabIndicator({
                       <div className="font-medium text-fg">Slab {slabNumber}</div>
                       <div className="text-right tabular-nums text-fg">{currencyFull(t)}</div>
                       <div className="text-right text-[11px] font-medium">{statusBadge}</div>
-                      <div className="text-right tabular-nums text-fg-subtle">
-                        {status !== "achieved" && projectedEom ? currencyFull(projectedEom) : "—"}
-                      </div>
+                      <div className="text-right tabular-nums text-fg-subtle">{currencyFull(projectedEom)}</div>
                     </div>
                   );
                 })}
