@@ -1,6 +1,6 @@
 import { pool } from "@/lib/db";
 import { listBranchCodes } from "@/lib/admin-store";
-import { resolveBranchCodeByName } from "@/lib/bp-referrals/branch-match";
+import { resolveBranchCode } from "@/lib/bp-referrals/branch-match";
 import { regionForBranch, type RegionName } from "@/lib/regions";
 import { normalizeRoNo } from "./ro-normalize";
 
@@ -129,7 +129,10 @@ export async function ensureAssignedBranches(): Promise<void> {
     [validCodes],
   );
   for (const row of rows) {
-    const resolved = resolveBranchCodeByName(row.referring_employee_branch) ?? resolveBranchCodeByName(row.dealer_code);
+    const resolved =
+      resolveBranchCode(row.referring_employee_branch) ??
+      (row.dealer_code && validCodes.includes(row.dealer_code) ? row.dealer_code : null) ??
+      resolveBranchCode(row.dealer_code);
     if (resolved && validCodes.includes(resolved)) {
       await pool.query(`update inactive_customer_referrals set assigned_branch = $1 where id = $2`, [resolved, row.id]);
     }
