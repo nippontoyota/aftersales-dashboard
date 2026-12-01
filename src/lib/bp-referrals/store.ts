@@ -3,29 +3,13 @@ import { listBranchCodes } from "@/lib/admin-store";
 import { REGIONS, regionForBranch, type RegionName } from "@/lib/regions";
 import { resolveBranchCode } from "./branch-match";
 import { normalizeRoNo, normalizeRegNo, NORMALIZE_RO_SQL } from "./ro-normalize";
+import { monthToRange, currentMonthKey, type MonthRange } from "@/lib/month-range";
 
-export type MonthRange = { start: string; end: string };
-
-/** "YYYY-MM" -> the submitted_at window it covers (end exclusive) — scopes
- * the BP HO analytics view to one month instead of all time (2026-11-09,
- * the user's request). The Payout ledger/history stay all-time on purpose
- * (see loadPayoutLedger's doc comment): only referral-reporting queries
- * take a range. */
-export function monthToRange(month: string): MonthRange {
-  const [year, mon] = month.split("-").map(Number);
-  const start = `${year}-${String(mon).padStart(2, "0")}-01`;
-  const end = mon === 12 ? `${year + 1}-01-01` : `${year}-${String(mon + 1).padStart(2, "0")}-01`;
-  return { start, end };
-}
-
-/** This month, in IST — the analytics view's default when no ?month= is
- * given. */
-export function currentMonthKey(): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).formatToParts(new Date());
-  const year = parts.find((p) => p.type === "year")!.value;
-  const month = parts.find((p) => p.type === "month")!.value;
-  return `${year}-${month}`;
-}
+// Re-exported for every existing caller (bp-referrals/page.tsx and others)
+// that imports these from here — the actual date-range math now lives in
+// month-range.ts, shared with inactive-referrals/store.ts, which scopes its
+// own HQ analytics view to a month the same way (2026-12-01).
+export { monthToRange, currentMonthKey, type MonthRange };
 
 export type BpReferralRow = {
   id: number;

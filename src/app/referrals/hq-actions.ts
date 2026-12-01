@@ -2,12 +2,36 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentAdmin } from "@/lib/auth";
-import { markPayoutPaid } from "@/lib/inactive-referrals/store";
+import { listBranchCodes } from "@/lib/admin-store";
+import { assignBranch, markPayoutPaid } from "@/lib/inactive-referrals/store";
 import { rescanUnmatchedInactiveReferrals } from "@/lib/inactive-referrals/ro-matcher";
 
 function requireHqAccess(admin: Awaited<ReturnType<typeof getCurrentAdmin>>) {
   if (!admin || admin.role !== "hq") return null;
   return admin;
+}
+
+export type AssignBranchState = { error: string | null; ok: boolean };
+
+/** HQ manually resolving a referral whose free-text branch never matched
+ * anything — see branch-match.ts — the only way such a referral ever
+ * becomes visible to a branch's queue. Mirrors bp-referrals' own
+ * assignBranchAction. */
+export async function assignBranchAction(_prev: AssignBranchState, formData: FormData): Promise<AssignBranchState> {
+  const admin = requireHqAccess(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  const branch = String(formData.get("branch") ?? "").trim();
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+  if (!branch) return { error: "Pick a branch.", ok: false };
+
+  const validCodes = await listBranchCodes();
+  if (!validCodes.includes(branch)) return { error: "Unknown branch.", ok: false };
+
+  await assignBranch(id, branch);
+  revalidatePath("/referrals");
+  return { error: null, ok: true };
 }
 
 export type RescanState = { error: string | null; matchedCount: number | null };

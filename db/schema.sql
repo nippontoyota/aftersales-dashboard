@@ -1983,3 +1983,39 @@ alter table inactive_customer_referrals add column if not exists not_interested_
 -- Applied via scripts/add-3c-referrals-visited-ack.mjs.
 alter table inactive_customer_referrals add column if not exists visited_ack_at timestamptz;
 alter table inactive_customer_referrals add column if not exists visited_ack_by text references admins(username);
+
+-- 3C/BP Referrals feature-parity, phase 2 (2026-12-01, at the user's
+-- request): branch transfer, a "Lost"/"Self arrived" close-out, and a wider
+-- per-action activity log, mirroring bp_referral_transfers/
+-- bp_referral_activity exactly. Applied directly against the live DB via
+-- scripts/add-3c-referrals-phase2-schema.mjs (schema.sql's own full replay
+-- is broken against live data — see feedback_schema_sql_replay_bug memory).
+alter table inactive_customer_referrals add column if not exists lost_reason text;
+alter table inactive_customer_referrals add column if not exists self_arrived_reason text;
+alter table inactive_customer_referrals drop constraint if exists inactive_customer_referrals_closed_reason_check;
+alter table inactive_customer_referrals add constraint inactive_customer_referrals_closed_reason_check
+  check (closed_reason is null or closed_reason in ('not_genuine', 'not_interested', 'lost', 'self_arrived'));
+
+create table if not exists inactive_referral_transfers (
+  id              bigserial    primary key,
+  referral_id     integer      not null references inactive_customer_referrals(id),
+  from_branch     text         not null,
+  to_branch       text         not null,
+  transferred_by  text         not null references admins(username),
+  transferred_at  timestamptz  not null default now()
+);
+create index if not exists inactive_referral_transfers_referral_idx on inactive_referral_transfers (referral_id);
+
+-- Widens the plain "call log" into a full activity log, same shape as
+-- bp_referral_activity.activity_type — call_status (not_connected/connected)
+-- stays as the coarse bucket its own check constraint already allows;
+-- activity_type is what actually distinguishes an appointment set from a
+-- reschedule from an RO entry, etc. Null on every row logged before this
+-- migration; the UI falls back to call_status's own label for those.
+alter table inactive_referral_calls add column if not exists activity_type text;
+alter table inactive_referral_calls drop constraint if exists inactive_referral_calls_activity_type_check;
+alter table inactive_referral_calls add constraint inactive_referral_calls_activity_type_check
+  check (activity_type is null or activity_type in (
+    'not_connected', 'connected', 'appointment_set', 'rescheduled', 'ro_entered',
+    'already_visited', 'lost', 'self_arrived', 'details_filled', 'reg_no_corrected', 'transferred'
+  ));
