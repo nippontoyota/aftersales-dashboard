@@ -193,9 +193,11 @@ function parseDataRow(row: string[], col: Record<string, number>): CancellationR
   // "Tax" and "Tot Sales After Tax" sometimes get merged into the Tax cell
   // when both amounts are six figures wide (e.g. a large insurance
   // cancellation — "117,818.23 772,364.00" in one cell), leaving the After
-  // Tax cell empty. Recover it by splitting the Tax cell's two money values.
+  // Tax cell empty — or, when the merge pushes a digit into its own cell,
+  // holding only a stray non-digit artifact ("." with no amount). Recover it
+  // by splitting the Tax cell's two money values.
   const taxMoneyValues = taxCell.match(/-?[\d,]+\.\d{1,2}/g) ?? [];
-  const taxAfterMerged = !afterCell.trim() && taxMoneyValues.length >= 2;
+  const taxAfterMerged = !firstMoney(afterCell) && taxMoneyValues.length >= 2;
   const tax = toNumber(taxAfterMerged ? taxMoneyValues[0] ?? "" : firstMoney(taxCell));
 
   // "Tot Sales After Tax" sometimes swallows a non-wrapping "Cancel By" name
