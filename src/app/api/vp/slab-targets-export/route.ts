@@ -8,10 +8,9 @@ import { buildSlabRows } from "@/app/vp/vp-branch-slab-table";
  * Excel download of the Incentive Slab Targets table (2026-10-22, at the
  * VP's request — he wanted the Target/Achievement figures as plain whole
  * rupees, not the compact "₹26.5 Cr" the on-screen badges show). Same rows
- * and combine rules as the live table (`buildSlabRows`, shared so the two
- * can't drift) — the Group row, then every branch, CO01E folded into
- * "CO01B + CO01E". No % column and no pace colour, per his ask: just the
- * raw Target and Achievement figures.
+ * as the live table (`buildSlabRows`, shared so the two can't drift) — the
+ * Group row, then every branch. No % column and no pace colour, per his ask:
+ * just the raw Target and Achievement figures.
  */
 export async function GET(request: Request) {
   const admin = await getCurrentAdmin();

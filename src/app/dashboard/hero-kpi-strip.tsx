@@ -2,7 +2,6 @@
 
 import { useMemo } from "react";
 import { computeHeroSummary, computeKpiSummary, filterBranchesByRegion } from "@/lib/aggregate";
-import { CO01B_SLAB_COMBINED_BRANCHES } from "@/lib/body-paint-only";
 import { formatCompactCurrency, formatNumber } from "@/lib/format";
 import { aggregateIncentiveSlabTargets } from "@/lib/incentive-slabs/aggregate";
 import type { IncentiveSlabTargets } from "@/lib/incentive-slabs/store";
@@ -92,31 +91,15 @@ export function HeroKpiStrip({
     [date, kpis.vasAchievementForTheMonth, kpis.vasBillTarget, holidays],
   );
 
-  const isCo01bScope = current?.kind === "branch" && scope === "CO01B";
-
-  // Total Revenue Stream (headline + ring) uses CO01B+CO01E combined when
-  // CO01B is selected — see CO01B_SLAB_COMBINED_BRANCHES above. Every other
-  // scope (including CO01E on its own) uses the plain `scoped` set, same as
-  // `hero` above.
-  const revenueScoped = useMemo(
-    () => (isCo01bScope ? branches.filter((b) => CO01B_SLAB_COMBINED_BRANCHES.includes(b.branch)) : scoped),
-    [isCo01bScope, branches, scoped],
-  );
-  const revenueHero = useMemo(() => computeHeroSummary(revenueScoped), [revenueScoped]);
-
-  // The ring's target: the selected branch's own thresholds (CO01B+CO01E
-  // combined when CO01B is selected), or — for a region/"All" scope — those
-  // branches' thresholds summed, same total the source Excel's own
-  // region/company subtotal rows held.
+  // The ring's target: the selected branch's own thresholds, or — for a
+  // region/"All" scope — those branches' thresholds summed, same total the
+  // source Excel's own region/company subtotal rows held.
   const scopeSlabs = useMemo(() => {
     if (!incentiveSlabTargets) return undefined;
-    if (current?.kind === "branch") {
-      if (isCo01bScope) return aggregateIncentiveSlabTargets(incentiveSlabTargets, CO01B_SLAB_COMBINED_BRANCHES);
-      return incentiveSlabTargets[scope];
-    }
+    if (current?.kind === "branch") return incentiveSlabTargets[scope];
     const codes = current?.kind === "region" ? REGIONS[scope as RegionName] : branches.map((b) => b.branch);
     return aggregateIncentiveSlabTargets(incentiveSlabTargets, codes);
-  }, [incentiveSlabTargets, current, scope, branches, isCo01bScope]);
+  }, [incentiveSlabTargets, current, scope, branches]);
 
   const gusRevenue =
     hero.gusPartsMtd !== null && hero.gusLabourMtd !== null ? hero.gusPartsMtd + hero.gusLabourMtd : null;
@@ -206,14 +189,14 @@ export function HeroKpiStrip({
         <RichKpiCard
           icon={<RevenueIcon />}
           color="indigo"
-          label={isCo01bScope ? "Total Revenue Stream MTD (incl. CO01E)" : "Total Revenue Stream MTD"}
-          value={formatCompactCurrency(revenueHero.totalRevenueStreamMtd)}
+          label="Total Revenue Stream MTD"
+          value={formatCompactCurrency(hero.totalRevenueStreamMtd)}
           hasPreviousUpload={hasPreviousUpload}
           extra={
             incentiveSlabTargets ? (
               <IncentiveSlabIndicator
-                scopeLabel={isCo01bScope ? "CO01B + CO01E" : (current?.value ?? scope)}
-                actual={revenueHero.totalRevenueStreamMtd}
+                scopeLabel={current?.value ?? scope}
+                actual={hero.totalRevenueStreamMtd}
                 slabs={scopeSlabs}
                 date={date}
                 holidays={holidaysProp}
