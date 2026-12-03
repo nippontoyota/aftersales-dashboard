@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { IncentiveSlabTargets } from "@/lib/incentive-slabs/store";
 import { formatCompact } from "@/lib/format";
-import { computePace } from "@/lib/pace";
+import { computePace, type Pace } from "@/lib/pace";
 
 /**
  * Four concentric rings — Slab 1 innermost through Slab 4 outermost —
@@ -136,12 +136,19 @@ export function IncentiveSlabIndicator({
   const thresholds = [slabs.slab1, slabs.slab2, slabs.slab3, slabs.slab4];
   const currentSlabLabel = achievedCount === 0 ? "Not Achieved" : String(achievedCount);
 
-  // Forecast: where the metric lands by month-end at the current run rate
-  // (computePace — target is irrelevant to projectedEom, only actual/date,
-  // so it's passed null), evaluated against the same slabs. This never feeds
-  // ring color/fill — see the RingStatus/ringGreen-only comparison below —
-  // it only drives the "at this rate…" text and each pending ring's tooltip.
-  const projectedEom = date ? computePace(date, actual, null, holidays).projectedEom : null;
+  // Forecast: where the metric lands by month-end at the current run rate,
+  // evaluated against the same slabs. This never feeds ring color/fill — see
+  // the RingStatus/ringGreen-only comparison below — it only drives the "at
+  // this rate…" text and each pending ring's tooltip. Computed against Slab 4
+  // specifically (runRatePerDay/requiredRatePerDay below reuse this same
+  // call) since projectedEom itself doesn't depend on which target it's
+  // compared to.
+  // One computePace() call per slab threshold — runRatePerDay/projectedEom come
+  // out identical across all four (they don't depend on target), only
+  // gap/requiredRatePerDay differ, so this is what lets the modal show "need
+  // X/day" separately for each of Slab 1..4 instead of just Slab 4.
+  const paces = date ? (thresholds.map((t) => computePace(date, actual, t, holidays)) as [Pace, Pace, Pace, Pace]) : null;
+  const projectedEom = paces ? paces[0].projectedEom : null;
   const projected = projectedEom !== null ? computeSlabsAchieved(projectedEom, slabs) : null;
 
   // The "at this rate..." line below the rings (2026-09-18, at the user's
@@ -255,6 +262,35 @@ export function IncentiveSlabIndicator({
                 </div>
               </div>
 
+              {paces && (
+                <div className="mb-6 rounded-lg bg-surface-2 px-4 py-3 text-xs text-fg-muted">
+                  <div>
+                    Current pace:{" "}
+                    <span className="font-semibold text-fg">
+                      {paces[0].runRatePerDay !== null ? `${currencyFull(paces[0].runRatePerDay)}/working day` : "—"}
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+                    {paces.map((pace, i) => {
+                      const slabNumber = i + 1;
+                      const achieved = pace.gap !== null && pace.gap <= 0;
+                      return (
+                        <div key={slabNumber}>
+                          <div className="text-[10px] uppercase tracking-wide text-fg-faint">Slab {slabNumber}</div>
+                          {achieved ? (
+                            <div className="font-semibold text-good">Achieved</div>
+                          ) : (
+                            <div className="font-semibold text-fg">
+                              {pace.requiredRatePerDay !== null ? `${currencyFull(pace.requiredRatePerDay)}/day` : "—"}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Table / List */}
               <div className="divide-y divide-border rounded-lg border border-border">
                 <div className="grid grid-cols-4 px-4 py-2 text-[10px] font-medium uppercase tracking-wider text-fg-faint bg-surface-2 rounded-t-lg">
@@ -282,9 +318,7 @@ export function IncentiveSlabIndicator({
                       <div className="font-medium text-fg">Slab {slabNumber}</div>
                       <div className="text-right tabular-nums text-fg">{currencyFull(t)}</div>
                       <div className="text-right text-[11px] font-medium">{statusBadge}</div>
-                      <div className="text-right tabular-nums text-fg-subtle">
-                        {status !== "achieved" && projectedEom ? currencyFull(projectedEom) : "—"}
-                      </div>
+                      <div className="text-right tabular-nums text-fg-subtle">{status === "achieved" ? "—" : currencyFull(projectedEom)}</div>
                     </div>
                   );
                 })}

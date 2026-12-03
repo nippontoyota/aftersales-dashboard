@@ -21,8 +21,6 @@ import { aggregateCloseSaRows, mergeRepeatJobCounts } from "@/lib/close-sa-analy
 import { findRepeatJobs, repeatJobCountsBySa } from "@/lib/close-sa-analytics/repeat-jobs";
 import { loadCloseSaAnalyticsForBranch } from "@/lib/close-sa-analytics/store";
 import { listAccessoriesStaffNamesForBranch } from "@/lib/accessories-staff-store";
-import { CO01B_SLAB_COMBINED_BRANCHES } from "@/lib/body-paint-only";
-import { aggregateIncentiveSlabTargets } from "@/lib/incentive-slabs/aggregate";
 import { loadCentralRegionView } from "@/lib/central-region-data";
 import { loadRegionRevenueView } from "@/lib/region-revenue-data";
 import { BranchAccountPage } from "./branch/branch-page";
@@ -56,7 +54,6 @@ export default async function DashboardPage({
   if (admin?.role === "vp_service") redirect("/vp");
   if (admin?.role === "ceo") redirect("/ceo");
   if (admin?.role === "accounts") redirect("/accounts");
-  if (admin?.role === "bp_manager") redirect("/bp-referrals");
   if (admin?.role === "kl_cluster") redirect("/kl-branches");
   if (!admin?.canViewDashboard) {
     redirect("/upload");
@@ -74,7 +71,8 @@ export default async function DashboardPage({
       canUpload={nav.canUpload}
       slimNav={nav.slimNav}
       isRegional={admin.role === "regional"}
-      isBranch={admin.role === "branch"}
+      isBranch={admin.role === "branch" || admin.role === "bp_manager"}
+      isBpManager={admin.role === "bp_manager"}
       centralNav={admin.role === "regional" && admin.region === "Central"}
       regionalRmNav={admin.role === "regional" && admin.region !== "Central"}
       queriesBadge={nav.queriesBadge}
@@ -142,29 +140,14 @@ async function DashboardContent({
     });
     // Incentive slab progress (2026-09-25, at the user's request — every
     // branch should be able to see their own slab, published or not).
-    // CO01B/CO01E's slabs are one combined target, not two separately
-    // achievable ones (see CO01B_SLAB_COMBINED_BRANCHES) — same combined
-    // actual+target the published dashboard's HeroKpiStrip shows for CO01B,
-    // now also applied here so both branches' own pre-publish daily report
-    // shows the real (combined) progress instead of CO01B's or CO01E's own
-    // share in isolation, which alone can never clear a slab (2026-09-29,
-    // reported by the CO01B branch: their daily report read "Not Achieved"
-    // on their own ~3.6 Cr when combined with CO01E it clears further).
-    const isCo01bCombined = CO01B_SLAB_COMBINED_BRANCHES.includes(branchReport.branch);
     const slabTargetsByBranch = Object.fromEntries(await loadIncentiveSlabTargets(data.date.slice(0, 7)));
-    const branchSlabTargets = isCo01bCombined
-      ? aggregateIncentiveSlabTargets(slabTargetsByBranch, CO01B_SLAB_COMBINED_BRANCHES)
-      : slabTargetsByBranch[branchReport.branch];
-    const incentiveSlabActual = isCo01bCombined
-      ? data.report.branches
-          .filter((b) => CO01B_SLAB_COMBINED_BRANCHES.includes(b.branch))
-          .reduce<number | null>((sum, b) => (b.totalRevenueStreamMtd === null ? sum : (sum ?? 0) + b.totalRevenueStreamMtd), null)
-      : branchReport.totalRevenueStreamMtd;
+    const branchSlabTargets = slabTargetsByBranch[branchReport.branch];
+    const incentiveSlabActual = branchReport.totalRevenueStreamMtd;
     return (
       <BranchDailyReport
         report={branchReport}
         branch={branchReport.branch}
-        scopeLabel={isCo01bCombined ? "CO01B + CO01E" : branchReport.branch}
+        scopeLabel={branchReport.branch}
         incentiveSlabActual={incentiveSlabActual}
         date={data.date}
         dates={data.dates}
@@ -191,7 +174,7 @@ async function DashboardContent({
   // its own layout either way, with a DraftWarning banner standing in for a
   // separate pre-publish page (2026-09-24, at Central's request; extended to
   // South/North 2026-10-20 for the same layout everywhere).
-  if (admin.role === "branch") {
+  if (admin.role === "branch" || admin.role === "bp_manager") {
     const monthStart = `${date.slice(0, 7)}-01`;
     const [view, branchSlabTargets, closeSaRows, accessoriesStaffNames, repeatFlags] = await Promise.all([
       loadBranchView(admin.branch, date, report, monthSnapshots, serviceInfoMonthSnapshots),

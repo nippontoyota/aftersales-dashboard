@@ -1,6 +1,4 @@
-import { CO01B_SLAB_COMBINED_BRANCHES } from "@/lib/body-paint-only";
 import { formatCompactCurrency, formatPercent } from "@/lib/format";
-import { aggregateIncentiveSlabTargets } from "@/lib/incentive-slabs/aggregate";
 import type { IncentiveSlabTargets } from "@/lib/incentive-slabs/store";
 import { computePace } from "@/lib/pace";
 import { REGIONS, regionForBranch, type RegionName } from "@/lib/regions";
@@ -18,12 +16,6 @@ import type { MetricKey } from "./vp-metrics";
  * same green/yellow/orange/red way as the Regions per-vehicle table above
  * it. Graded against Total Revenue Stream (the same actual the ring
  * indicators elsewhere on this page use).
- *
- * CO01E never gets its own row — see CO01B_SLAB_COMBINED_BRANCHES
- * (body-paint-only.ts): its slab thresholds were set as one combined target
- * with CO01B, not two separately achievable ones, same rule the main
- * dashboard's hero cards already apply. Shown as "CO01B + CO01E" instead,
- * against CO01B's own target with CO01E's actual folded in.
  *
  * The exact green/yellow/orange/red cutoffs on the VP's own sheet aren't
  * independently confirmed (no legend was supplied for this half, unlike the
@@ -91,7 +83,7 @@ function SlabCell({
           target={{
             metric,
             value: ratio,
-            ...(isTotal ? { scope: { label: "Group", region: null } } : { branch: branch === CO01B_COMBINED_LABEL ? "CO01B" : branch }),
+            ...(isTotal ? { scope: { label: "Group", region: null } } : { branch }),
           }}
         >
           {label}
@@ -112,20 +104,7 @@ function regionSort(a: BranchReport, b: BranchReport): number {
   return a.branch.localeCompare(b.branch);
 }
 
-/** Null unless at least one of `codes` has a real figure — same convention as sumField/sumBpuRevenue elsewhere. */
-function combinedActual(branches: BranchReport[], codes: readonly string[]): number | null {
-  let total = 0;
-  let found = false;
-  for (const b of branches) {
-    if (!codes.includes(b.branch) || b.totalRevenueStreamMtd === null) continue;
-    total += b.totalRevenueStreamMtd;
-    found = true;
-  }
-  return found ? total : null;
-}
-
 const ALL_BRANCHES_LABEL = "All branches";
-const CO01B_COMBINED_LABEL = "CO01B + CO01E";
 
 function slabColumn(
   slabKey: keyof IncentiveSlabTargets,
@@ -144,10 +123,10 @@ function slabColumn(
   };
 }
 
-/** One row's branch, actual (shared across all 4 slabs), and its own slab targets — the same rows/combine
- * rules VpBranchSlabTable renders (CO01E folded into "CO01B + CO01E", Group first), factored out as a pure
- * function so the Excel export route (api/vp/slab-targets-export) can reuse it and never drift from what's
- * on screen. Doesn't touch the render path below. */
+/** One row's branch, actual (shared across all 4 slabs), and its own slab targets — the same rows
+ * VpBranchSlabTable renders (Group first, then every branch), factored out as a pure function so the
+ * Excel export route (api/vp/slab-targets-export) can reuse it and never drift from what's on screen.
+ * Doesn't touch the render path below. */
 export type SlabExportRow = { branch: string; totalRevenueStreamMtd: number | null; targets: IncentiveSlabTargets | undefined };
 
 export function buildSlabRows(
@@ -155,18 +134,9 @@ export function buildSlabRows(
   group: VpScopeMetrics,
   incentiveSlabTargets: Record<string, IncentiveSlabTargets>
 ): SlabExportRow[] {
-  const targetsByBranch: Record<string, IncentiveSlabTargets> = { ...incentiveSlabTargets };
-  const combinedTargets = aggregateIncentiveSlabTargets(incentiveSlabTargets, CO01B_SLAB_COMBINED_BRANCHES);
-  if (combinedTargets) targetsByBranch[CO01B_COMBINED_LABEL] = combinedTargets;
-
   const branchRows: SlabExportRow[] = branches
-    .filter((b) => b.branch !== "CO01E")
     .sort(regionSort)
-    .map((b) =>
-      b.branch === "CO01B"
-        ? { branch: CO01B_COMBINED_LABEL, totalRevenueStreamMtd: combinedActual(branches, CO01B_SLAB_COMBINED_BRANCHES), targets: targetsByBranch[CO01B_COMBINED_LABEL] }
-        : { branch: b.branch, totalRevenueStreamMtd: b.totalRevenueStreamMtd, targets: targetsByBranch[b.branch] }
-    );
+    .map((b) => ({ branch: b.branch, totalRevenueStreamMtd: b.totalRevenueStreamMtd, targets: incentiveSlabTargets[b.branch] }));
 
   const totalRow: SlabExportRow = { branch: ALL_BRANCHES_LABEL, totalRevenueStreamMtd: group.totalRevenueStreamMtd, targets: group.incentiveSlabs };
   return branchRows.length > 0 ? [totalRow, ...branchRows] : branchRows;
@@ -186,22 +156,16 @@ export function VpBranchSlabTable({
   /** HQ-flagged report_holidays, as plain strings — same convention as IncentiveSlabIndicator's `holidays` prop. */
   holidays: string[];
 }) {
-  const targetsByBranch: Record<string, IncentiveSlabTargets> = { ...incentiveSlabTargets };
-  const combinedTargets = aggregateIncentiveSlabTargets(incentiveSlabTargets, CO01B_SLAB_COMBINED_BRANCHES);
-  if (combinedTargets) targetsByBranch[CO01B_COMBINED_LABEL] = combinedTargets;
   const holidaySet = new Set(holidays);
 
   const columns: SectionColumn[] = [
-    slabColumn("slab1", "Slab 1", targetsByBranch, group, date, holidaySet),
-    slabColumn("slab2", "Slab 2", targetsByBranch, group, date, holidaySet),
-    slabColumn("slab3", "Slab 3", targetsByBranch, group, date, holidaySet),
-    slabColumn("slab4", "Slab 4", targetsByBranch, group, date, holidaySet),
+    slabColumn("slab1", "Slab 1", incentiveSlabTargets, group, date, holidaySet),
+    slabColumn("slab2", "Slab 2", incentiveSlabTargets, group, date, holidaySet),
+    slabColumn("slab3", "Slab 3", incentiveSlabTargets, group, date, holidaySet),
+    slabColumn("slab4", "Slab 4", incentiveSlabTargets, group, date, holidaySet),
   ];
 
-  const rows = branches
-    .filter((b) => b.branch !== "CO01E")
-    .sort(regionSort)
-    .map((b) => (b.branch === "CO01B" ? { ...b, branch: CO01B_COMBINED_LABEL, totalRevenueStreamMtd: combinedActual(branches, CO01B_SLAB_COMBINED_BRANCHES) } : b));
+  const rows = [...branches].sort(regionSort);
   const totalRow: BranchReport = { ...rows[0], branch: ALL_BRANCHES_LABEL, totalRevenueStreamMtd: group.totalRevenueStreamMtd };
   const withTotal = rows.length > 0 ? [totalRow, ...rows] : rows;
 

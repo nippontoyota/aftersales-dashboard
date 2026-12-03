@@ -1,5 +1,3 @@
-import { CO01B_SLAB_COMBINED_BRANCHES } from "@/lib/body-paint-only";
-import { aggregateIncentiveSlabTargets } from "@/lib/incentive-slabs/aggregate";
 import type { IncentiveSlabTargets } from "@/lib/incentive-slabs/store";
 import { regionForBranch } from "@/lib/regions";
 import { isBodyPaintOnly, type BranchReport } from "@/lib/report";
@@ -90,24 +88,14 @@ function ratio(numerator: number | null, denominator: number | null): number | n
   return numerator / denominator;
 }
 
-function sumNullable(values: (number | null)[]): number | null {
-  const present = values.filter((v): v is number => v !== null);
-  return present.length ? present.reduce((a, b) => a + b, 0) : null;
-}
-
 function slabsFor(
   branch: string,
   branches: BranchReport[],
   targets: Record<string, IncentiveSlabTargets>
 ): CompareBranchData["slabs"] {
-  // CO01B's slabs are graded on CO01B + CO01E combined, and CO01E has none of its own — same rule as vp-branch-slab-table.tsx.
-  const combined = CO01B_SLAB_COMBINED_BRANCHES.includes(branch);
-  if (combined && branch !== "CO01B") return null;
-  const t = combined ? aggregateIncentiveSlabTargets(targets, CO01B_SLAB_COMBINED_BRANCHES) : targets[branch];
+  const t = targets[branch];
   if (!t) return null;
-  const actual = combined
-    ? sumNullable(branches.filter((b) => CO01B_SLAB_COMBINED_BRANCHES.includes(b.branch)).map((b) => b.totalRevenueStreamMtd))
-    : (branches.find((b) => b.branch === branch)?.totalRevenueStreamMtd ?? null);
+  const actual = branches.find((b) => b.branch === branch)?.totalRevenueStreamMtd ?? null;
   const s = (target: number): SlabCompare => ({ target, ratio: ratio(actual, target) });
   return [s(t.slab1), s(t.slab2), s(t.slab3), s(t.slab4)];
 }

@@ -1,7 +1,49 @@
 "use client";
 
 import { useActionState } from "react";
-import { markPayoutPaidAction, rescanUnmatchedReferralsAction, type MarkPaidState, type RescanState } from "./hq-actions";
+import { control } from "@/lib/ui";
+import { branchName } from "@/lib/branch-names";
+import {
+  assignBranchAction,
+  markPayoutPaidAction,
+  rescanUnmatchedReferralsAction,
+  type AssignBranchState,
+  type MarkPaidState,
+  type RescanState,
+} from "./hq-actions";
+
+const ASSIGN_INIT: AssignBranchState = { error: null, ok: false };
+
+/** HQ manually resolving a referral whose free-text branch never matched
+ * anything — shown next to an "Unassigned" row wherever one shows up (the
+ * HQ dashboard's Needs-attention box, the full referral list). Mirrors
+ * bp-referrals' own AssignBranchForm. */
+export function AssignBranchForm({ referralId, branchCodes }: { referralId: number; branchCodes: string[] }) {
+  const [state, action, pending] = useActionState(assignBranchAction, ASSIGN_INIT);
+  return (
+    <form action={action} className="flex items-center gap-1.5">
+      <input type="hidden" name="id" value={referralId} />
+      <select name="branch" required defaultValue="" className={`${control} h-7 px-1.5 text-xs`}>
+        <option value="" disabled>
+          Assign branch…
+        </option>
+        {branchCodes.map((b) => (
+          <option key={b} value={b}>
+            {branchName(b)} ({b})
+          </option>
+        ))}
+      </select>
+      <button
+        type="submit"
+        disabled={pending}
+        className="h-7 rounded-md bg-accent px-2 text-xs font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-60"
+      >
+        {pending ? "…" : "Set"}
+      </button>
+      {state.error ? <span className="text-xs text-bad">{state.error}</span> : null}
+    </form>
+  );
+}
 
 const RESCAN_INIT: RescanState = { error: null, matchedCount: null };
 

@@ -2,12 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentAdmin } from "@/lib/auth";
+import { listBranchCodes } from "@/lib/admin-store";
 import {
+  closeFollowUpAsLost,
+  correctVehicleRegNo,
   enterRoNumber,
+  fillMissingReferralDetails,
   loadCallHistory,
+  markAlreadyVisited,
   markNotConnected,
+  markSelfArrived,
   setAppointmentDate,
   submitCallOutcome,
+  transferReferral,
   type CallOutcome,
   type InactiveReferralCallRow,
 } from "@/lib/inactive-referrals/store";
@@ -124,11 +131,130 @@ export async function enterRoNumberAction(_prev: EnterRoActionState, formData: F
   }
 }
 
+export async function markAlreadyVisitedAction(_prev: ReferralActionState, formData: FormData): Promise<ReferralActionState> {
+  const admin = requireBranchAdmin(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+
+  try {
+    await markAlreadyVisited(id, admin.branch, admin.username);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't update that referral.", ok: false };
+  }
+  revalidatePath("/referrals");
+  return { error: null, ok: true };
+}
+
 /** The detail view's call-history list — any viewer who can reach the page
- * (branch acting on its own queue, HQ reading the company-wide overview). */
+ * (branch acting on its own queue, HQ/regional reading the overview). */
 export async function getCallHistoryAction(referralId: number): Promise<InactiveReferralCallRow[]> {
   const admin = await getCurrentAdmin();
-  if (!admin || (admin.role !== "branch" && admin.role !== "hq")) return [];
+  if (!admin || (admin.role !== "branch" && admin.role !== "hq" && admin.role !== "regional")) return [];
   if (!Number.isFinite(referralId) || referralId <= 0) return [];
   return loadCallHistory(referralId);
+}
+
+export async function transferReferralAction(_prev: ReferralActionState, formData: FormData): Promise<ReferralActionState> {
+  const admin = requireBranchAdmin(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  const toBranch = String(formData.get("toBranch") ?? "").trim();
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+  if (!toBranch) return { error: "Pick a branch to transfer to.", ok: false };
+  if (toBranch === admin.branch) return { error: "Already assigned to your branch.", ok: false };
+
+  const validCodes = await listBranchCodes();
+  if (!validCodes.includes(toBranch)) return { error: "Unknown branch.", ok: false };
+
+  try {
+    await transferReferral(id, admin.branch, toBranch, admin.username);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't transfer that referral.", ok: false };
+  }
+  revalidatePath("/referrals");
+  return { error: null, ok: true };
+}
+
+export async function closeFollowUpAsLostAction(_prev: ReferralActionState, formData: FormData): Promise<ReferralActionState> {
+  const admin = requireBranchAdmin(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+  const lostReason = requiredField(formData, "remark");
+  if (!lostReason) return { error: "Enter the reason this is lost.", ok: false };
+
+  try {
+    await closeFollowUpAsLost(id, admin.branch, admin.username, lostReason);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't close that referral.", ok: false };
+  }
+  revalidatePath("/referrals");
+  return { error: null, ok: true };
+}
+
+export async function markSelfArrivedAction(_prev: ReferralActionState, formData: FormData): Promise<ReferralActionState> {
+  const admin = requireBranchAdmin(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+  const reason = requiredField(formData, "remark");
+  if (!reason) return { error: "Enter how you found out.", ok: false };
+
+  try {
+    await markSelfArrived(id, admin.branch, admin.username, reason);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't close that referral.", ok: false };
+  }
+  revalidatePath("/referrals");
+  return { error: null, ok: true };
+}
+
+export async function fillReferralDetailsAction(_prev: ReferralActionState, formData: FormData): Promise<ReferralActionState> {
+  const admin = requireBranchAdmin(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+
+  const vehicleRegNo = String(formData.get("vehicleRegNo") ?? "").trim();
+  const customerPhone1 = String(formData.get("customerPhone1") ?? "").trim();
+  const customerPhone2 = String(formData.get("customerPhone2") ?? "").trim();
+  const vehicleModel = String(formData.get("vehicleModel") ?? "").trim();
+  if (!vehicleRegNo && !customerPhone1 && !customerPhone2 && !vehicleModel) return { error: "Enter at least one detail.", ok: false };
+
+  try {
+    await fillMissingReferralDetails(id, admin.branch, admin.username, {
+      vehicleRegNo: vehicleRegNo || undefined,
+      customerPhone1: customerPhone1 || undefined,
+      customerPhone2: customerPhone2 || undefined,
+      vehicleModel: vehicleModel || undefined,
+    });
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't save those details.", ok: false };
+  }
+  revalidatePath("/referrals");
+  return { error: null, ok: true };
+}
+
+export async function correctVehicleRegNoAction(_prev: ReferralActionState, formData: FormData): Promise<ReferralActionState> {
+  const admin = requireBranchAdmin(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+  const vehicleRegNo = String(formData.get("vehicleRegNo") ?? "").trim();
+  if (!vehicleRegNo) return { error: "Enter a vehicle registration number.", ok: false };
+
+  try {
+    await correctVehicleRegNo(id, admin.branch, admin.username, vehicleRegNo);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't save that correction.", ok: false };
+  }
+  revalidatePath("/referrals");
+  return { error: null, ok: true };
 }
