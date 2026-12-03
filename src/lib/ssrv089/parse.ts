@@ -22,6 +22,7 @@ const CLOSE_SA_NAME_COLUMN = "Close SA Name";
 const PART_SALE_COLUMN = "Part Sale";
 const LABOUR_SALE_COLUMN = "Labour Sale";
 const PART_SALE_ALIAS = "Parts Sale";
+const OIL_SALE_COLUMN = "Oil Sale";
 const BRAND_COLUMN = "Brand(Toyota/Grey)";
 const SSRV089_MAX_ROWS = 20_000;
 
@@ -36,7 +37,9 @@ export type Ssrv089Totals = {
    * added into GUS Parts/Labour MTD for branches in report.ts's
    * GREY_REVENUE_BRANCHES (TI01A only for now) — computed here for every
    * branch regardless, same "store it, wire it in later" approach as the
-   * rest of this file. */
+   * rest of this file. greyPartSale = Part Sale + Oil Sale (2026-11-27: Oil
+   * Sale counts as Parts here too, matching model-wise/compute.ts and
+   * cross-month-replacement.ts — it was missed when this was first built). */
   greyPartSale: number;
   greyLabourSale: number;
 };
@@ -132,7 +135,7 @@ export function parseSsrv089Workbook(buffer: Buffer, staffNames: string[]): Pars
     }
     const brand = String(row[BRAND_COLUMN] ?? "").trim().toUpperCase();
     if (brand === "GREY") {
-      greyPartSale += toAmount(row[PART_SALE_COLUMN]);
+      greyPartSale += toAmount(row[PART_SALE_COLUMN]) + toAmount(row[OIL_SALE_COLUMN]);
       greyLabourSale += toAmount(row[LABOUR_SALE_COLUMN]);
     }
   }
