@@ -123,10 +123,10 @@ function slabColumn(
   };
 }
 
-/** One row's branch, actual (shared across all 4 slabs), and its own slab targets — the same rows/combine
- * rules VpBranchSlabTable renders (CO01E folded into "CO01B + CO01E", Group first), factored out as a pure
- * function so the Excel export route (api/vp/slab-targets-export) can reuse it and never drift from what's
- * on screen. Doesn't touch the render path below. */
+/** One row's branch, actual (shared across all 4 slabs), and its own slab targets — the same rows
+ * VpBranchSlabTable renders (Group first, then every branch), factored out as a pure function so the
+ * Excel export route (api/vp/slab-targets-export) can reuse it and never drift from what's on screen.
+ * Doesn't touch the render path below. */
 export type SlabExportRow = { branch: string; totalRevenueStreamMtd: number | null; targets: IncentiveSlabTargets | undefined };
 
 export function buildSlabRows(
