@@ -26,6 +26,13 @@ export type CloseSaPeriodTotals = Omit<CloseSaAnalyticsRow, "date" | "vehicleVin
    * cross-date comparison, not additive). Defaults to 0; the caller merges
    * real counts in via mergeRepeatJobCounts after loading them separately. */
   repeatJobCount: number;
+  /** CO01A-only (2026-12-04, at the user's request), GS only — distinct ROs
+   * with Job Code 47299 "OTHERS - BRAKE SHOE-DRUM" / 42099
+   * "OTHERS - TIRE-WHEEL" (see others-job-codes.ts). Same NOT-additive,
+   * live-query, default-0 pattern as repeatJobCount above; left 0 for every
+   * branch other than CO01A, which callers must not render as "none found". */
+  othersBrakeShoeDrumCount: number;
+  othersTireWheelCount: number;
 };
 
 function mergeCounts(target: Record<string, number>, source: Record<string, number>): void {
@@ -100,6 +107,8 @@ export function aggregateCloseSaRows(rows: CloseSaAnalyticsRow[]): CloseSaPeriod
         otdEligibleCount: 0,
         otdOnTimeCount: 0,
         repeatJobCount: 0,
+        othersBrakeShoeDrumCount: 0,
+        othersTireWheelCount: 0,
       };
       byKey.set(key, acc);
     }
@@ -279,4 +288,16 @@ export function groupByCategory(totals: CloseSaPeriodTotals[], accessoriesStaffN
  * above. Mutates `totals` in place. */
 export function mergeRepeatJobCounts(totals: CloseSaPeriodTotals[], counts: Map<string, number>): void {
   for (const t of totals) t.repeatJobCount = counts.get(`${t.branches[0]}|${t.closeSaName}`) ?? 0;
+}
+
+/** Fills in othersBrakeShoeDrumCount/othersTireWheelCount (0 by default — see
+ * the type's own doc comment) from others-job-codes.ts's
+ * othersJobCodeCountsBySa, keyed the same `${branch}|${closeSaName}` way as
+ * mergeRepeatJobCounts above. Mutates `totals` in place. */
+export function mergeOthersJobCodeCounts(totals: CloseSaPeriodTotals[], counts: Map<string, Record<string, number>>): void {
+  for (const t of totals) {
+    const byCode = counts.get(`${t.branches[0]}|${t.closeSaName}`);
+    t.othersBrakeShoeDrumCount = byCode?.["47299"] ?? 0;
+    t.othersTireWheelCount = byCode?.["42099"] ?? 0;
+  }
 }

@@ -17,7 +17,8 @@ import { reportingDate } from "@/lib/reporting-date";
 import { NoDataForDate } from "@/components/no-data-for-date";
 import { formatCompactCurrency, formatPercent } from "@/lib/format";
 import { loadBranchView } from "@/lib/branch-view-data";
-import { aggregateCloseSaRows, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { aggregateCloseSaRows, mergeOthersJobCodeCounts, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { findOthersJobCodeHits, othersJobCodeCountsBySa } from "@/lib/close-sa-analytics/others-job-codes";
 import { findRepeatJobs, repeatJobCountsBySa } from "@/lib/close-sa-analytics/repeat-jobs";
 import { loadCloseSaAnalyticsForBranch } from "@/lib/close-sa-analytics/store";
 import { listAccessoriesStaffNamesForBranch } from "@/lib/accessories-staff-store";
@@ -185,6 +186,13 @@ async function DashboardContent({
     ]);
     const closeSaTotals = aggregateCloseSaRows(closeSaRows);
     mergeRepeatJobCounts(closeSaTotals, repeatJobCountsBySa(repeatFlags));
+    // CO01A-only "Others" Job Code counts (47299/42099, 2026-12-04) — same
+    // live-query pattern as the repeat-jobs merge above, just skipped
+    // entirely for every other branch.
+    if (admin.branch === "CO01A") {
+      const othersHits = await findOthersJobCodeHits("CO01A", monthStart, date);
+      mergeOthersJobCodeCounts(closeSaTotals, othersJobCodeCountsBySa(othersHits));
+    }
     return (
       <BranchAccountPage
         view={view}

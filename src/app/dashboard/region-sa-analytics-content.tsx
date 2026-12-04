@@ -1,4 +1,5 @@
-import { aggregateCloseSaRows, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { aggregateCloseSaRows, mergeOthersJobCodeCounts, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { findOthersJobCodeHits, othersJobCodeCountsBySa } from "@/lib/close-sa-analytics/others-job-codes";
 import { findRepeatJobs, repeatJobCountsBySa } from "@/lib/close-sa-analytics/repeat-jobs";
 import { loadCloseSaAnalyticsForBranch } from "@/lib/close-sa-analytics/store";
 import { listAccessoriesStaffNamesForBranch } from "@/lib/accessories-staff-store";
@@ -83,6 +84,14 @@ export async function RegionSaAnalyticsContent({
   const repeatFlagsByBranch = await Promise.all(branchesInvolved.map((b) => findRepeatJobs(b, monthStart, date)));
   const repeatCounts = repeatJobCountsBySa(repeatFlagsByBranch.flat());
   mergeRepeatJobCounts(closeSaTotals, repeatCounts);
+
+  // CO01A-only "Others" Job Code counts (47299/42099, 2026-12-04) — same
+  // live-query pattern as the repeat-jobs merge above, just skipped entirely
+  // for every other branch.
+  if (branchesInvolved.includes("CO01A")) {
+    const othersHits = await findOthersJobCodeHits("CO01A", monthStart, date);
+    mergeOthersJobCodeCounts(closeSaTotals, othersJobCodeCountsBySa(othersHits));
+  }
 
   return (
     <div className="mx-auto max-w-[1500px] p-6">

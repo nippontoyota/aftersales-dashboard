@@ -9,7 +9,8 @@ import { loadDashboardData, loadNavState } from "@/lib/dashboard-data";
 import { NoDataForDate } from "@/components/no-data-for-date";
 import { SaAnalyticsSections } from "@/components/sa-analytics-sections";
 import { SaBranchSelect } from "@/components/sa-branch-select";
-import { aggregateCloseSaRows, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { aggregateCloseSaRows, mergeOthersJobCodeCounts, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { findOthersJobCodeHits, othersJobCodeCountsBySa } from "@/lib/close-sa-analytics/others-job-codes";
 import { findRepeatJobs, repeatJobCountsBySa } from "@/lib/close-sa-analytics/repeat-jobs";
 import { loadCloseSaAnalyticsForAllBranches } from "@/lib/close-sa-analytics/store";
 import { listAllAccessoriesStaff } from "@/lib/accessories-staff-store";
@@ -92,6 +93,14 @@ async function BranchesContent({
   const repeatFlagsByBranch = await Promise.all(branchesInvolved.map((b) => findRepeatJobs(b, monthStart, data.date)));
   const repeatCounts = repeatJobCountsBySa(repeatFlagsByBranch.flat());
   mergeRepeatJobCounts(closeSaTotals, repeatCounts);
+
+  // CO01A-only "Others" Job Code counts (47299/42099, 2026-12-04) — same
+  // live-query pattern as the repeat-jobs merge above, just skipped entirely
+  // for every other branch.
+  if (branchesInvolved.includes("CO01A")) {
+    const othersHits = await findOthersJobCodeHits("CO01A", monthStart, data.date);
+    mergeOthersJobCodeCounts(closeSaTotals, othersJobCodeCountsBySa(othersHits));
+  }
 
   return (
     <div className="mx-auto max-w-[1600px] p-6">
