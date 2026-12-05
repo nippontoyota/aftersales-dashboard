@@ -47,6 +47,13 @@ const NAV_ITEMS = [
   // gets a full admin dashboard over the same data (see branchOrHqOnly
   // below). See src/app/referrals/.
   { href: "/referrals", label: "3C Referrals", key: "referrals" as const, requiresDashboard: false, companyWide: false, uploadOnly: false, regionalVisible: false, alwaysVisible: false, hqOnly: false, branchOnly: false, branchOrHqOnly: true },
+  // AMC due-service reminders (2026-12-05) — read-only for a dealer: which
+  // of their own customers' prepaid PM services are due/overdue/at risk of
+  // lapsing before the contract expires. Same branchOrHqOnly gate as 3C
+  // Referrals above (HQ picks a dealer to view; a branch sees only its
+  // own). The call-workflow side of this feature lives in CE Leads
+  // (src/app/ce/amc/), not here — this page has nothing to "save".
+  { href: "/amc-reminders", label: "AMC Reminders", key: "amc-reminders" as const, requiresDashboard: false, companyWide: false, uploadOnly: false, regionalVisible: false, alwaysVisible: false, hqOnly: false, branchOnly: false, branchOrHqOnly: true },
   { href: "/upload", label: "Upload", key: "upload" as const, requiresDashboard: false, companyWide: false, uploadOnly: true, regionalVisible: false, alwaysVisible: false, hqOnly: false, branchOnly: false },
 ];
 
@@ -224,6 +231,15 @@ function ReferralsIcon() {
   );
 }
 
+function AmcRemindersIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
+      <path d="M5 3.5h10v13H5z" />
+      <path d="M7.5 7h5M7.5 9.8h5M7.5 12.6h2.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function DataIcon() {
   return (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
@@ -342,6 +358,7 @@ const ICONS: Record<NavKey, () => React.ReactElement> = {
   cancellations: CancellationsIcon,
   "bp-referrals": BpReferralsIcon,
   referrals: ReferralsIcon,
+  "amc-reminders": AmcRemindersIcon,
   upload: UploadIcon,
   data: DataIcon,
   "upload-sheet": UploadSheetIcon,

@@ -1,0 +1,133 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { getCurrentAdmin } from "@/lib/auth";
+import { callStatusLabel, formatCeDate, formatCeDateTime } from "@/lib/ce/rules";
+import { loadAmcLead } from "@/lib/amc/store";
+import { loadReportHolidaySet } from "@/lib/report-holidays/store";
+import { CeShell } from "../../ce-shell";
+import { ContactLink } from "../../contact-link";
+import { UpdateForm } from "./update-form";
+
+function Field({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div><dt className="text-[10px] font-semibold uppercase tracking-wide text-fg-faint">{label}</dt><dd className="mt-1 text-sm text-fg">{value || "—"}</dd></div>;
+}
+
+function MilestoneBadge({ status, isOverdueByUsage, pastExpiry }: { status: "pending" | "completed"; isOverdueByUsage: boolean; pastExpiry: boolean }) {
+  if (status === "completed") return <span className="rounded-full bg-good-soft px-2 py-0.5 text-[10px] font-semibold text-good">Availed</span>;
+  if (pastExpiry) return <span className="rounded-full bg-bad-soft px-2 py-0.5 text-[10px] font-semibold text-bad">At risk of lapsing</span>;
+  if (isOverdueByUsage) return <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-semibold text-warn">Overdue</span>;
+  return <span className="rounded-full bg-info-soft px-2 py-0.5 text-[10px] font-semibold text-info">Upcoming</span>;
+}
+
+export default async function CeAmcLeadPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> }) {
+  const admin = await getCurrentAdmin();
+  if (!admin) redirect("/login");
+  if (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "hq") redirect("/");
+  const { id } = await params;
+  const data = await loadAmcLead(id);
+  if (!data) notFound();
+  const { lead, activity } = data;
+  if (admin.role === "ce_agent" && lead.assignedTo !== admin.username) notFound();
+
+  const canEdit = admin.role === "ce_head" || admin.role === "ce_agent";
+  const holidays = canEdit ? [...(await loadReportHolidaySet())] : [];
+  const { from } = await searchParams;
+  const backHref = from && from.startsWith("/ce/amc") ? from : "/ce/amc";
+
+  const pendingMilestones = lead.milestones.filter((m) => m.status === "pending");
+  const completedMilestones = lead.milestones.filter((m) => m.status === "completed");
+
+  return (
+    <CeShell admin={admin} current="amc">
+      <main className="mx-auto w-full max-w-5xl p-4 sm:p-6">
+        <Link href={backHref} className="text-xs font-medium text-fg-subtle hover:text-accent-text">← AMC due services</Link>
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-fg">{lead.customerName || "Unnamed customer"}</h1>
+            <p className="mt-1 font-mono text-xs text-fg-subtle">{lead.vin} · {lead.amcSaleId}</p>
+          </div>
+          <span className="rounded-full bg-surface-3 px-2.5 py-1 text-xs font-semibold text-fg-muted">{lead.status}</span>
+        </div>
+
+        <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_340px]">
+          <div className="space-y-4">
+            <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
+              <h2 className="text-sm font-semibold text-fg">Lead summary</h2>
+              <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+                <Field label="Contact" value={<ContactLink value={lead.contactNumber} />} />
+                <Field label="Workflow" value={lead.status} />
+                <Field label="Call attempt" value={lead.attemptCount ? `F${lead.attemptCount}` : "Not called"} />
+                <Field label="Next follow-up" value={lead.nextFollowUpDate ? formatCeDate(lead.nextFollowUpDate) : "—"} />
+                {admin.role === "ce_head" || admin.role === "hq" ? <Field label="Assigned to" value={lead.assignedTo ?? "Unassigned"} /> : null}
+                <Field label="Dealer" value={lead.dealerName ? `${lead.dealerName} (${lead.dealerCode})` : lead.dealerCode} />
+              </dl>
+            </section>
+
+            <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
+              <h2 className="text-sm font-semibold text-fg">AMC contract</h2>
+              <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">
+                <Field label="Model" value={lead.model} />
+                <Field label="Purchase date" value={formatCeDate(lead.purchaseDate)} />
+                <Field label="Expiry date" value={formatCeDate(lead.expiryDate)} />
+                <Field label="Amount paid" value={lead.amountPaid !== null ? `₹${lead.amountPaid.toLocaleString("en-IN")}` : "—"} />
+                <Field label="Amount utilized" value={lead.amountUtilized !== null ? `₹${lead.amountUtilized.toLocaleString("en-IN")}` : "—"} />
+                <Field label="Latest known mileage" value={lead.currentMileage !== null ? `${lead.currentMileage.toLocaleString("en-IN")} km${lead.currentMileageDate ? ` (as of ${formatCeDate(lead.currentMileageDate)})` : ""}` : "No service history on file"} />
+              </dl>
+            </section>
+
+            <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
+              <h2 className="text-sm font-semibold text-fg">PM service schedule</h2>
+              <p className="mt-1 text-xs text-fg-faint">Due dates are projected from the vehicle&apos;s own usage rate (latest known mileage ÷ days since purchase) against each milestone&apos;s KM target.</p>
+              <div className="mt-4 overflow-x-auto rounded-md border border-border-subtle">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-surface-2 text-[10px] uppercase tracking-wide text-fg-faint"><tr>
+                    <th className="px-3 py-2 font-semibold">Milestone (km)</th>
+                    <th className="px-3 py-2 font-semibold">Status</th>
+                    <th className="px-3 py-2 font-semibold">Projected due</th>
+                  </tr></thead>
+                  <tbody className="divide-y divide-border-subtle">
+                    {pendingMilestones.map((m) => (
+                      <tr key={m.km}>
+                        <td className="px-3 py-2 tabular-nums">{m.km.toLocaleString("en-IN")}</td>
+                        <td className="px-3 py-2"><MilestoneBadge status={m.status} isOverdueByUsage={m.isOverdueByUsage} pastExpiry={m.pastExpiry} /></td>
+                        <td className="px-3 py-2 text-fg-muted">{m.dueDate ? formatCeDate(m.dueDate) : "Not enough usage data"}</td>
+                      </tr>
+                    ))}
+                    {completedMilestones.map((m) => (
+                      <tr key={m.km} className="text-fg-faint">
+                        <td className="px-3 py-2 tabular-nums">{m.km.toLocaleString("en-IN")}</td>
+                        <td className="px-3 py-2"><MilestoneBadge status={m.status} isOverdueByUsage={false} pastExpiry={false} /></td>
+                        <td className="px-3 py-2">—</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <aside className="space-y-4">
+            <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
+              <h2 className="text-sm font-semibold text-fg">CE workflow</h2>
+              {canEdit ? <UpdateForm key={lead.nextFollowUpDate ?? lead.status} contractId={lead.contractId} attemptCount={lead.attemptCount} holidays={holidays} /> : <p className="mt-3 rounded-md bg-surface-2 p-3 text-xs text-fg-subtle">HQ has read-only access to CE workflow.</p>}
+            </section>
+            <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
+              <h2 className="text-sm font-semibold text-fg">Activity</h2>
+              {activity.length ? (
+                <ol className="mt-4 space-y-4 border-l border-border pl-4">
+                  {activity.map((item) => (
+                    <li key={item.id}>
+                      <div className="text-xs font-medium text-fg">{item.attemptNumber && item.callStatus && item.outcome ? `F${item.attemptNumber} · ${callStatusLabel(item.callStatus)} · ${item.outcome}` : item.previousStatus === item.status ? item.status : `${item.previousStatus} → ${item.status}`}</div>
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-fg-muted">{item.note}</p>
+                      <div className="mt-1 text-[10px] text-fg-faint">{item.author} · {formatCeDateTime(item.createdAt)}{item.nextFollowUpDate ? ` · ${item.outcome === "Appointment booked" ? "appointment" : "follow-up"} ${formatCeDate(item.nextFollowUpDate)}` : ""}</div>
+                    </li>
+                  ))}
+                </ol>
+              ) : <p className="mt-3 text-xs text-fg-faint">No activity recorded yet.</p>}
+            </section>
+          </aside>
+        </div>
+      </main>
+    </CeShell>
+  );
+}
