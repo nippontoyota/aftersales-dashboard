@@ -380,14 +380,15 @@ export function KpiModal({
       return true;
     });
     // The Follow-up KPI mixes overdue and not-yet-overdue validated
-    // referrals together — overdue ones come first, then validated-but-
-    // not-overdue ones, oldest last contact first within each group.
+    // referrals together — overdue ones come first. Within each group, sort
+    // by Submitted date (desc) so the visible date column reads in order,
+    // same as every other referral list in the app.
     if (title === "Follow-up") {
       result.sort((a, b) => {
         const aOverdue = classify(a) === "followup_overdue" ? 0 : 1;
         const bOverdue = classify(b) === "followup_overdue" ? 0 : 1;
         if (aOverdue !== bOverdue) return aOverdue - bOverdue;
-        return hoursSince(b.last_contacted_at ?? b.submitted_at) - hoursSince(a.last_contacted_at ?? a.submitted_at);
+        return hoursSince(b.submitted_at) - hoursSince(a.submitted_at);
       });
     }
     return result;
