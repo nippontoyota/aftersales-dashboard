@@ -863,6 +863,13 @@ export type PayoutDetailCandidate = {
   validatedAt: Date | string | null;
   matchedRoNo: string | null;
   roMatchedAt: Date | string | null;
+  estimateAmount: number | null;
+  /** The matched RO's real invoiced value ("Total Sale" off the DMS's own
+   * Cost & Sales - BP upload), same join group-report.ts's
+   * loadGroupReportRows already does for the separate Group Report export
+   * (2026-12-07, the user's request to add this to the Payout ledger's own
+   * Detail sheet too) — null for anything not RO-matched yet. */
+  invoicedAmount: number | null;
 };
 
 /** The individual referrals backing loadPayoutLedger's per-employee counts —
@@ -874,6 +881,12 @@ export type PayoutDetailCandidate = {
  * still on the current ledger, same as loadPayoutLedger itself). There's no
  * customer-name column on bp_referrals (only customer_phone), so that's the
  * closest identifying detail available per car. */
+function toAmount(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(String(value).replace(/,/g, "").trim());
+  return Number.isFinite(n) ? n : null;
+}
+
 export async function loadPayoutDetailCandidates(branches?: string[]): Promise<PayoutDetailCandidate[]> {
   const { rows } = await pool.query<{
     referring_employee_id: string | null;
@@ -887,14 +900,26 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     validated_at: Date | string | null;
     matched_ro_no: string | null;
     ro_matched_at: Date | string | null;
+    estimate_amount: string | null;
+    total_sale: string | null;
   }>(
-    `select referring_employee_id, referring_employee_name, referring_employee_branch,
-            id, vehicle_reg_no, vehicle_model, customer_phone, submitted_at,
-            validated_at, matched_ro_no, ro_matched_at
-     from bp_referrals
-     where (validated_at is not null or ro_matched_at is not null)
-       and ($1::text[] is null or assigned_branch = any($1::text[]))
-     order by referring_employee_name nulls last, submitted_at`,
+    `select r.referring_employee_id, r.referring_employee_name, r.referring_employee_branch,
+            r.id, r.vehicle_reg_no, r.vehicle_model, r.customer_phone, r.submitted_at,
+            r.validated_at, r.matched_ro_no, r.ro_matched_at, r.estimate_amount, dms.total_sale
+     from bp_referrals r
+     left join lateral (
+       select row_data->>'Total Sale' as total_sale
+       from raw_upload_rows
+       where report_type = 'ssrv089_bp'
+         and r.matched_ro_no is not null and r.matched_ro_no <> ''
+         and branch = r.assigned_branch
+         and ${NORMALIZE_RO_SQL(`upper(coalesce(row_data->>'JobOrder No', ''))`)} = ${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")}
+       order by uploaded_at desc
+       limit 1
+     ) dms on true
+     where (r.validated_at is not null or r.ro_matched_at is not null)
+       and ($1::text[] is null or r.assigned_branch = any($1::text[]))
+     order by r.referring_employee_name nulls last, r.submitted_at`,
     [branches ?? null],
   );
   return rows.map((r) => ({
@@ -909,6 +934,8 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     validatedAt: r.validated_at,
     matchedRoNo: r.matched_ro_no,
     roMatchedAt: r.ro_matched_at,
+    estimateAmount: toAmount(r.estimate_amount),
+    invoicedAmount: toAmount(r.total_sale),
   }));
 }
 
