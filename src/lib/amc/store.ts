@@ -210,7 +210,7 @@ export async function loadAmcLeadPage(options: {
   };
 }
 
-export type AmcMilestoneDetail = { km: number; status: "pending" | "completed"; dueDate: string | null; isOverdueByUsage: boolean; pastExpiry: boolean };
+export type AmcMilestoneDetail = { km: number; status: "pending" | "completed"; reconciledAt: string | null; dueDate: string | null; isOverdueByUsage: boolean; pastExpiry: boolean };
 
 export type AmcLeadDetail = Omit<AmcLeadListRow, keyof AmcLeadMilestoneSummary> & { milestones: AmcMilestoneDetail[]; currentMileage: number | null; currentMileageDate: string | null; amountPaid: number | null; amountUtilized: number | null };
 
@@ -240,8 +240,8 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
        where c.id = $1`,
       [contractId],
     ),
-    pool.query<{ milestone_km: string; status: "pending" | "completed" }>(
-      `select milestone_km, status from amc_pm_milestones where amc_contract_id = $1 order by milestone_km`,
+    pool.query<{ milestone_km: string; status: "pending" | "completed"; reconciled_at: string | null }>(
+      `select milestone_km, status, reconciled_at from amc_pm_milestones where amc_contract_id = $1 order by milestone_km`,
       [contractId],
     ),
     pool.query("select * from amc_lead_activity where amc_contract_id = $1 order by created_at desc, id desc", [contractId]),
@@ -253,9 +253,10 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
   const currentMileageDate: string | null = row.n_report_date;
   const milestones: AmcMilestoneDetail[] = milestoneResult.rows.map((m) => {
     const km = Number(m.milestone_km);
-    if (m.status === "completed") return { km, status: "completed", dueDate: null, isOverdueByUsage: false, pastExpiry: false };
+    const reconciledAt = m.reconciled_at ? new Date(m.reconciled_at).toISOString() : null;
+    if (m.status === "completed") return { km, status: "completed", reconciledAt, dueDate: null, isOverdueByUsage: false, pastExpiry: false };
     const due = amcMilestoneDueDate({ purchaseDate: dateOnly(row.purchase_date), expiryDate: dateOnly(row.expiry_date), milestoneKm: km, currentMileage, currentMileageDate });
-    return { km, status: "pending", ...due };
+    return { km, status: "pending", reconciledAt, ...due };
   });
 
   return {

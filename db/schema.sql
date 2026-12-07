@@ -2101,6 +2101,15 @@ create table if not exists amc_pm_milestones (
   unique (amc_contract_id, milestone_km)
 );
 create index if not exists amc_pm_milestones_pending_idx on amc_pm_milestones (amc_contract_id) where status = 'pending';
+-- Reconciliation against our own Service Info visit history (2026-12-07, at
+-- the user's request): the AMC export's own pending/completed flag only
+-- reflects whether TKM's AMC coupon was marked redeemed — a vehicle can
+-- already have been serviced (at a recorded mileage past a milestone's KM)
+-- without that ever being marked there. reconciled_at is set (alongside
+-- status flipping to 'completed') only when WE infer completion this way,
+-- so the UI can tell it apart from a milestone TKM itself marked done — see
+-- src/lib/amc/reconcile.ts.
+alter table amc_pm_milestones add column if not exists reconciled_at timestamptz;
 
 -- CE call workflow over AMC leads — same shape as ce_conquest_workflow/
 -- ce_conquest_activity, amc_contract_id in place of conquest_lead_id.

@@ -12,8 +12,14 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return <div><dt className="text-[10px] font-semibold uppercase tracking-wide text-fg-faint">{label}</dt><dd className="mt-1 text-sm text-fg">{value || "—"}</dd></div>;
 }
 
-function MilestoneBadge({ status, isOverdueByUsage, pastExpiry }: { status: "pending" | "completed"; isOverdueByUsage: boolean; pastExpiry: boolean }) {
-  if (status === "completed") return <span className="rounded-full bg-good-soft px-2 py-0.5 text-[10px] font-semibold text-good">Availed</span>;
+function MilestoneBadge({ status, reconciledAt, isOverdueByUsage, pastExpiry }: { status: "pending" | "completed"; reconciledAt: string | null; isOverdueByUsage: boolean; pastExpiry: boolean }) {
+  if (status === "completed") {
+    return reconciledAt ? (
+      <span title="Not marked in the AMC file itself — inferred from a recorded service visit at or past this milestone's KM target." className="rounded-full bg-good-soft px-2 py-0.5 text-[10px] font-semibold text-good">Serviced (our records)</span>
+    ) : (
+      <span className="rounded-full bg-good-soft px-2 py-0.5 text-[10px] font-semibold text-good">Availed</span>
+    );
+  }
   if (pastExpiry) return <span className="rounded-full bg-bad-soft px-2 py-0.5 text-[10px] font-semibold text-bad">At risk of lapsing</span>;
   if (isOverdueByUsage) return <span className="rounded-full bg-warn-soft px-2 py-0.5 text-[10px] font-semibold text-warn">Overdue</span>;
   return <span className="rounded-full bg-info-soft px-2 py-0.5 text-[10px] font-semibold text-info">Upcoming</span>;
@@ -89,14 +95,14 @@ export default async function CeAmcLeadPage({ params, searchParams }: { params: 
                     {pendingMilestones.map((m) => (
                       <tr key={m.km}>
                         <td className="px-3 py-2 tabular-nums">{m.km.toLocaleString("en-IN")}</td>
-                        <td className="px-3 py-2"><MilestoneBadge status={m.status} isOverdueByUsage={m.isOverdueByUsage} pastExpiry={m.pastExpiry} /></td>
+                        <td className="px-3 py-2"><MilestoneBadge status={m.status} reconciledAt={m.reconciledAt} isOverdueByUsage={m.isOverdueByUsage} pastExpiry={m.pastExpiry} /></td>
                         <td className="px-3 py-2 text-fg-muted">{m.dueDate ? formatCeDate(m.dueDate) : "Not enough usage data"}</td>
                       </tr>
                     ))}
                     {completedMilestones.map((m) => (
                       <tr key={m.km} className="text-fg-faint">
                         <td className="px-3 py-2 tabular-nums">{m.km.toLocaleString("en-IN")}</td>
-                        <td className="px-3 py-2"><MilestoneBadge status={m.status} isOverdueByUsage={false} pastExpiry={false} /></td>
+                        <td className="px-3 py-2"><MilestoneBadge status={m.status} reconciledAt={m.reconciledAt} isOverdueByUsage={false} pastExpiry={false} /></td>
                         <td className="px-3 py-2">—</td>
                       </tr>
                     ))}

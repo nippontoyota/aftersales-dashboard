@@ -43,6 +43,7 @@ create table if not exists amc_pm_milestones (
   unique (amc_contract_id, milestone_km)
 );
 create index if not exists amc_pm_milestones_pending_idx on amc_pm_milestones (amc_contract_id) where status = 'pending';
+alter table amc_pm_milestones add column if not exists reconciled_at timestamptz;
 
 create table if not exists amc_lead_workflow (
   amc_contract_id bigint primary key references amc_contracts(id),

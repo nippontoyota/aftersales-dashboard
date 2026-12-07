@@ -4,6 +4,7 @@ import path from "node:path";
 import pg from "pg";
 import "./load-env.mjs";
 import { parseAmcWorkbook } from "../src/lib/amc/parse.ts";
+import { RECONCILE_AMC_MILESTONES_FAST_SQL, RECONCILE_AMC_MILESTONES_FULL_HISTORY_SQL } from "../src/lib/amc/reconcile.ts";
 
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
@@ -122,6 +123,15 @@ try {
       await client.query(`insert into amc_lead_workflow (amc_contract_id) select unnest($1::bigint[]) on conflict do nothing`, [newContractIds]);
     }
 
+    // Re-run on every import (not just for this import's touched contracts)
+    // — Service Info history keeps growing independently of the AMC file,
+    // so a contract untouched by this import can still have new visits on
+    // file since the last reconciliation. Fast pass first (near-free,
+    // catches ~98% of it), then the full-history scan (~30s, catches the
+    // long tail) — see src/lib/amc/reconcile.ts.
+    const reconciledFast = await client.query(RECONCILE_AMC_MILESTONES_FAST_SQL);
+    const reconciledFullHistory = await client.query(RECONCILE_AMC_MILESTONES_FULL_HISTORY_SQL);
+
     const after = await client.query(`
       select
         count(*)::int contracts,
@@ -146,6 +156,8 @@ try {
       activeContracts: result.active_contracts,
       milestones: result.milestones,
       pendingMilestones: result.pending_milestones,
+      reconciledViaLatestMileage: reconciledFast.rowCount,
+      reconciledViaFullHistory: reconciledFullHistory.rowCount,
     });
     if (!apply) console.log("No changes committed. Re-run with --apply after reviewing these numbers.");
   }
