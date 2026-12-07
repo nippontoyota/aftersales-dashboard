@@ -851,6 +851,67 @@ export async function loadPayoutLedger(branches?: string[]): Promise<PayoutLedge
     .sort((a, b) => b.amountOwed - a.amountOwed);
 }
 
+export type PayoutDetailCandidate = {
+  employeeId: string | null;
+  employeeName: string | null;
+  employeeBranch: string | null;
+  referralId: number;
+  vehicleRegNo: string | null;
+  vehicleModel: string | null;
+  customerPhone: string | null;
+  submittedAt: Date | string | null;
+  validatedAt: Date | string | null;
+  matchedRoNo: string | null;
+  roMatchedAt: Date | string | null;
+};
+
+/** The individual referrals backing loadPayoutLedger's per-employee counts —
+ * the Payout ledger Excel export's Detail sheet reads straight off this (see
+ * payout-ledger-xlsx.ts), so BP HO/HR has the actual car/RO trail behind
+ * every ₹50/₹200 line instead of just a count. Every referral that ever
+ * earned either component is returned (unfiltered by branch/month/ledger
+ * membership here — the caller slices by month and by which employees are
+ * still on the current ledger, same as loadPayoutLedger itself). There's no
+ * customer-name column on bp_referrals (only customer_phone), so that's the
+ * closest identifying detail available per car. */
+export async function loadPayoutDetailCandidates(branches?: string[]): Promise<PayoutDetailCandidate[]> {
+  const { rows } = await pool.query<{
+    referring_employee_id: string | null;
+    referring_employee_name: string | null;
+    referring_employee_branch: string | null;
+    id: number;
+    vehicle_reg_no: string | null;
+    vehicle_model: string | null;
+    customer_phone: string | null;
+    submitted_at: Date | string | null;
+    validated_at: Date | string | null;
+    matched_ro_no: string | null;
+    ro_matched_at: Date | string | null;
+  }>(
+    `select referring_employee_id, referring_employee_name, referring_employee_branch,
+            id, vehicle_reg_no, vehicle_model, customer_phone, submitted_at,
+            validated_at, matched_ro_no, ro_matched_at
+     from bp_referrals
+     where (validated_at is not null or ro_matched_at is not null)
+       and ($1::text[] is null or assigned_branch = any($1::text[]))
+     order by referring_employee_name nulls last, submitted_at`,
+    [branches ?? null],
+  );
+  return rows.map((r) => ({
+    employeeId: r.referring_employee_id,
+    employeeName: r.referring_employee_name,
+    employeeBranch: r.referring_employee_branch,
+    referralId: r.id,
+    vehicleRegNo: r.vehicle_reg_no,
+    vehicleModel: r.vehicle_model,
+    customerPhone: r.customer_phone,
+    submittedAt: r.submitted_at,
+    validatedAt: r.validated_at,
+    matchedRoNo: r.matched_ro_no,
+    roMatchedAt: r.ro_matched_at,
+  }));
+}
+
 export type PayoutHistoryRow = {
   id: number;
   employeeId: string | null;

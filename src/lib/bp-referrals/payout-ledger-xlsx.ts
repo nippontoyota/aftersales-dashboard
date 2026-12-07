@@ -1,0 +1,209 @@
+import ExcelJS from "exceljs";
+import { monthToRange, type MonthRange } from "@/lib/month-range";
+import { loadPayoutLedger, loadPayoutDetailCandidates, type PayoutLedgerRow, type PayoutDetailCandidate } from "./store";
+import { MONEY_FMT, addTitleAndHeader, styleDataRow, colLetter, asDate } from "./xlsx-style";
+
+const VALIDATED_PAYOUT = 50;
+const COMPLETED_PAYOUT = 200;
+
+export type PayoutExportParams = { month: string; branches?: string[] };
+
+function employeeKey(employeeId: string | null, employeeName: string | null, employeeBranch: string | null): string {
+  return `${employeeId ?? ""}\u0000${employeeName ?? ""}\u0000${employeeBranch ?? ""}`;
+}
+
+function monthLabel(month: string): string {
+  if (month === "all") return "All time";
+  const [y, m] = month.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+}
+
+/** d falls inside [range.start, range.end) — range is a plain "YYYY-MM-DD"
+ * pair from monthToRange, end exclusive. null range (All time) always
+ * matches. validated_at/ro_matched_at are timestamptz, so this is a real
+ * instant comparison, not the local-midnight gotcha a bare `date` column
+ * would have. */
+function inRange(d: Date | string | null, range: MonthRange | null): boolean {
+  if (!range) return true;
+  if (!d) return false;
+  const t = new Date(d).getTime();
+  return t >= new Date(range.start).getTime() && t < new Date(range.end).getTime();
+}
+
+type DetailLine = {
+  employeeName: string | null;
+  employeeBranch: string | null;
+  referralId: number;
+  vehicleRegNo: string | null;
+  vehicleModel: string | null;
+  customerPhone: string | null;
+  submittedAt: Date | string | null;
+  component: "Validated" | "Completed";
+  componentDate: Date | string | null;
+  roNo: string | null;
+  amount: number;
+};
+
+/** One line per component actually earned (not per referral) — a referral
+ * that earned both ₹50 and ₹200 shows up as two lines, each with its own
+ * trigger date, so a reader can match every rupee in the Summary sheet back
+ * to one car/RO. Scoped to `range` (null = all time): a referral's
+ * Validated/Completed line is included only if that component's own date
+ * falls in the window, independently of the other component. */
+function buildDetailLines(candidates: PayoutDetailCandidate[], range: MonthRange | null): DetailLine[] {
+  const lines: DetailLine[] = [];
+  for (const c of candidates) {
+    if (c.validatedAt && inRange(c.validatedAt, range)) {
+      lines.push({
+        employeeName: c.employeeName,
+        employeeBranch: c.employeeBranch,
+        referralId: c.referralId,
+        vehicleRegNo: c.vehicleRegNo,
+        vehicleModel: c.vehicleModel,
+        customerPhone: c.customerPhone,
+        submittedAt: c.submittedAt,
+        component: "Validated",
+        componentDate: c.validatedAt,
+        roNo: null,
+        amount: VALIDATED_PAYOUT,
+      });
+    }
+    if (c.roMatchedAt && inRange(c.roMatchedAt, range)) {
+      lines.push({
+        employeeName: c.employeeName,
+        employeeBranch: c.employeeBranch,
+        referralId: c.referralId,
+        vehicleRegNo: c.vehicleRegNo,
+        vehicleModel: c.vehicleModel,
+        customerPhone: c.customerPhone,
+        submittedAt: c.submittedAt,
+        component: "Completed",
+        componentDate: c.roMatchedAt,
+        roNo: c.matchedRoNo,
+        amount: COMPLETED_PAYOUT,
+      });
+    }
+  }
+  return lines;
+}
+
+/** The exported Summary sheet's "Amount Paid Now" column header — read back
+ * verbatim by payout-upload.ts when HR re-uploads this same file, so the two
+ * sides of the round trip never drift apart. */
+export const PAID_NOW_HEADER = "Amount Paid Now (₹) — fill in, then upload back";
+
+/**
+ * Builds the Payout ledger Excel workbook (2026-12-07, the user's request,
+ * replacing the old plain CSV — see payout-export/route.ts). Two sheets:
+ *
+ * - Summary: same employee-level figures the on-screen ledger shows
+ *   (lifetime Earned/Paid/Outstanding, unchanged semantics — see
+ *   loadPayoutLedger's doc comment on why that stays all-time), plus, only
+ *   when a specific month is selected, a parallel "earned in that month"
+ *   slice. Also carries the blank PAID_NOW_HEADER column HR fills in before
+ *   uploading the file back.
+ * - Detail: every individual car/RO line behind those Summary numbers (see
+ *   buildDetailLines), scoped the same way, so the figures HR is asked to
+ *   pay are never just a bare count.
+ *
+ * Both sheets are scoped to the same employees as the on-screen ledger
+ * (outstanding balance > 0 only) — this is BP HO's payout run, not a
+ * historical referral report (that's the separate Group Report export).
+ */
+export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExportParams): Promise<ExcelJS.Workbook> {
+  const ledger = await loadPayoutLedger(branches);
+  const range = month === "all" ? null : monthToRange(month);
+  const candidates = await loadPayoutDetailCandidates(branches);
+
+  const ledgerKeys = new Set(ledger.map((r) => employeeKey(r.employeeId, r.employeeName, r.employeeBranch)));
+  const scopedCandidates = candidates.filter((c) => ledgerKeys.has(employeeKey(c.employeeId, c.employeeName, c.employeeBranch)));
+  const detailLines = buildDetailLines(scopedCandidates, range);
+
+  const monthEarnedByEmployee = new Map<string, number>();
+  if (range) {
+    for (const line of detailLines) {
+      const key = employeeKey(null, line.employeeName, line.employeeBranch);
+      monthEarnedByEmployee.set(key, (monthEarnedByEmployee.get(key) ?? 0) + line.amount);
+    }
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Aftersales Intelligence Dashboard";
+  workbook.created = new Date();
+
+  // ================= Sheet 1: Summary =================
+  const summarySheet = workbook.addWorksheet("Summary");
+  const baseHeaders = [
+    "Employee ID", "Employee Name", "Branch", "Validated (₹50 each)", "Completed (₹200 each)",
+    "Earned (₹)", "Already Paid (₹)", "Outstanding (₹)",
+  ];
+  const monthHeaders = range ? [`Earned in ${monthLabel(month)} (₹)`] : [];
+  const headers = [...baseHeaders, ...monthHeaders, PAID_NOW_HEADER];
+  summarySheet.columns = [12, 22, 14, 14, 14, 13, 13, 13, ...(range ? [16] : []), 36].map((width) => ({ width }));
+  addTitleAndHeader(summarySheet, `Payout Ledger — ${monthLabel(month)}`, headers);
+
+  const moneyColIndexes = [6, 7, 8, ...(range ? [9] : [])];
+  ledger.forEach((row: PayoutLedgerRow, i) => {
+    const r = 3 + i;
+    const sheetRow = summarySheet.getRow(r);
+    sheetRow.getCell(1).value = row.employeeId ?? "";
+    sheetRow.getCell(2).value = row.employeeName ?? "";
+    sheetRow.getCell(3).value = row.employeeBranch ?? "";
+    sheetRow.getCell(4).value = row.validatedCount;
+    sheetRow.getCell(5).value = row.completedCount;
+    sheetRow.getCell(6).value = row.amountEarned;
+    sheetRow.getCell(7).value = row.amountPaid;
+    sheetRow.getCell(8).value = row.amountOwed;
+    if (range) {
+      const key = employeeKey(null, row.employeeName, row.employeeBranch);
+      sheetRow.getCell(9).value = monthEarnedByEmployee.get(key) ?? 0;
+    }
+    for (const c of moneyColIndexes) sheetRow.getCell(c).numFmt = MONEY_FMT;
+    styleDataRow(sheetRow, headers.length, { band: i % 2 === 1 });
+  });
+  if (ledger.length === 0) {
+    summarySheet.getRow(3).getCell(1).value = "Nothing outstanding.";
+  }
+
+  // ================= Sheet 2: Detail (the car/RO trail) =================
+  const detailSheet = workbook.addWorksheet("Detail");
+  const detailHeaders = [
+    "Employee Name", "Branch", "Referral ID", "Vehicle Reg No", "Vehicle Model", "Customer Phone",
+    "Submitted Date", "Component", "Component Date", "Matched RO No", "Amount (₹)",
+  ];
+  detailSheet.columns = [22, 14, 11, 14, 16, 14, 13, 11, 13, 15, 12].map((width) => ({ width }));
+  addTitleAndHeader(detailSheet, `Payout Ledger — Detail (${monthLabel(month)})`, detailHeaders);
+
+  detailLines.forEach((line, i) => {
+    const r = 3 + i;
+    const row = detailSheet.getRow(r);
+    row.getCell(1).value = line.employeeName ?? "";
+    row.getCell(2).value = line.employeeBranch ?? "";
+    row.getCell(3).value = line.referralId;
+    row.getCell(4).value = line.vehicleRegNo ?? "";
+    row.getCell(5).value = line.vehicleModel ?? "";
+    row.getCell(6).value = line.customerPhone ?? "";
+    row.getCell(7).value = asDate(line.submittedAt);
+    row.getCell(8).value = line.component;
+    row.getCell(9).value = asDate(line.componentDate);
+    row.getCell(10).value = line.roNo ?? "";
+    row.getCell(11).value = line.amount;
+    row.getCell(7).numFmt = "dd/mm/yyyy";
+    row.getCell(9).numFmt = "dd/mm/yyyy";
+    row.getCell(11).numFmt = MONEY_FMT;
+    styleDataRow(row, detailHeaders.length, { band: i % 2 === 1 });
+  });
+  if (detailLines.length === 0) {
+    detailSheet.getRow(3).getCell(1).value = "No backing referrals in this scope.";
+  } else {
+    const totalRowNum = 3 + detailLines.length;
+    const totalRow = detailSheet.getRow(totalRowNum);
+    totalRow.getCell(10).value = "Total";
+    const total = detailLines.reduce((sum, l) => sum + l.amount, 0);
+    totalRow.getCell(11).value = { formula: `SUM(${colLetter(11)}3:${colLetter(11)}${totalRowNum - 1})`, result: total };
+    totalRow.getCell(11).numFmt = MONEY_FMT;
+    styleDataRow(totalRow, detailHeaders.length, { total: true });
+  }
+
+  return workbook;
+}

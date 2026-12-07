@@ -5,6 +5,7 @@ import { getCurrentAdmin } from "@/lib/auth";
 import { listBranchCodes } from "@/lib/admin-store";
 import { assignBranch, markPayoutPaid } from "@/lib/bp-referrals/store";
 import { rescanUnmatchedReferrals } from "@/lib/bp-referrals/ro-matcher";
+import { reconcilePayoutUpload } from "@/lib/bp-referrals/payout-upload";
 
 export type BpHoActionState = { error: string | null; ok: boolean };
 
@@ -72,4 +73,29 @@ export async function markPayoutPaidAction(_prev: MarkPaidState, formData: FormD
   await markPayoutPaid(employeeId, employeeName, employeeBranch, amount, admin.username);
   revalidatePath("/bp-referrals");
   return { error: null, ok: true };
+}
+
+export type PayoutUploadState = {
+  error: string | null;
+  result: { matched: number; skipped: number; errors: string[]; totalPaid: number } | null;
+};
+
+/** BP HO/HQ uploading back the Payout ledger workbook once HR has actually
+ * paid it out — bulk version of markPayoutPaidAction, see
+ * reconcilePayoutUpload's doc comment for the reconciliation rules. */
+export async function payoutUploadAction(_prev: PayoutUploadState, formData: FormData): Promise<PayoutUploadState> {
+  const admin = requireBpHoAccess(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", result: null };
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to upload.", result: null };
+
+  try {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const result = await reconcilePayoutUpload(buffer, file.name, admin.username);
+    revalidatePath("/bp-referrals");
+    return { error: null, result };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Upload failed.", result: null };
+  }
 }

@@ -1,14 +1,16 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef } from "react";
 import { control } from "@/lib/ui";
 import { branchName } from "@/lib/branch-names";
 import {
   assignBranchAction,
   markPayoutPaidAction,
+  payoutUploadAction,
   rescanUnmatchedReferralsAction,
   type BpHoActionState,
   type MarkPaidState,
+  type PayoutUploadState,
   type RescanState,
 } from "./bp-ho-actions";
 
@@ -119,5 +121,61 @@ export function MarkPaidButton({
       </button>
       {state.error ? <span className="text-xs text-bad">{state.error}</span> : null}
     </form>
+  );
+}
+
+const PAYOUT_UPLOAD_INIT: PayoutUploadState = { error: null, result: null };
+
+/** The other half of the Payout ledger's Export/Upload round trip (2026-12-
+ * 07, the user's request) — HR pays against the exported workbook, fills in
+ * its "Amount Paid Now" column, and this uploads that same file back so
+ * every row's payment is recorded in one go. Shows a per-row result (how
+ * many matched, how many were skipped as zero, and the exact error on any
+ * row that needs fixing) rather than a single pass/fail, so BP HO can
+ * correct just the flagged rows and re-upload instead of starting over. */
+export function PayoutUploadForm() {
+  const [state, action, pending] = useActionState(payoutUploadAction, PAYOUT_UPLOAD_INIT);
+  const formRef = useRef<HTMLFormElement>(null);
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      <form
+        ref={formRef}
+        action={(formData) => {
+          action(formData);
+          formRef.current?.reset();
+        }}
+        className="inline-flex items-center gap-1.5"
+      >
+        <input
+          type="file"
+          name="file"
+          accept=".xlsx"
+          required
+          className="w-44 text-xs file:mr-2 file:rounded-md file:border-0 file:bg-surface-2 file:px-2 file:py-1 file:text-xs file:font-medium file:text-fg-muted hover:file:bg-border"
+        />
+        <button
+          type="submit"
+          disabled={pending}
+          className="rounded-md border border-border-strong px-2 py-1 text-xs font-medium text-fg-muted hover:bg-surface-2 disabled:opacity-60"
+        >
+          {pending ? "Uploading…" : "Upload"}
+        </button>
+      </form>
+      {state.error ? <span className="max-w-xs text-right text-xs text-bad">{state.error}</span> : null}
+      {state.result ? (
+        <div className="max-w-xs rounded-md border border-border bg-surface-2 px-2 py-1.5 text-right text-xs text-fg-muted">
+          <div className="font-medium text-good">
+            {state.result.matched} payment{state.result.matched === 1 ? "" : "s"} recorded ({inr(state.result.totalPaid)}), {state.result.skipped} skipped.
+          </div>
+          {state.result.errors.length > 0 ? (
+            <ul className="mt-1 list-inside list-disc text-left text-bad">
+              {state.result.errors.map((e, i) => (
+                <li key={i}>{e}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }

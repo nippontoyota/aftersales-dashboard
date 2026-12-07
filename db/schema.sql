@@ -1702,6 +1702,26 @@ create index if not exists bp_referral_payouts_employee_idx
   on bp_referral_payouts (employee_id, employee_name, employee_branch);
 create index if not exists ce_lead_workflow_assigned_to_idx on ce_lead_workflow (assigned_to) where assigned_to is not null;
 
+-- BP Referrals Payout ledger upload-back reconciliation (2026-12-07, the
+-- user's request): HR fills in "Amount Paid Now" on the exported Payout
+-- ledger workbook and uploads it back; one row per accepted upload (not per
+-- employee — see payout-upload.ts's reconcilePayoutUpload), recording the
+-- file's own sha256 the same way ce_lead_imports already does, so an
+-- identical re-upload is caught before it double-records a payment.
+create table if not exists bp_referral_payout_uploads (
+  id              bigint generated always as identity primary key,
+  source_file_name text        not null,
+  file_sha256     text,
+  uploaded_by     text         not null references admins(username),
+  uploaded_at     timestamptz  not null default now(),
+  matched_count   integer      not null default 0,
+  skipped_count   integer      not null default 0,
+  error_count     integer      not null default 0,
+  total_amount    numeric      not null default 0
+);
+create unique index if not exists bp_referral_payout_uploads_file_sha256_idx
+  on bp_referral_payout_uploads (file_sha256) where file_sha256 is not null;
+
 -- BP Referrals follow-up pipeline (2026-11-06, at the user's request): a
 -- structured "stage" per follow-up log entry (see followup-stages.ts),
 -- stored the same way not_connected_reason already is — alongside the
