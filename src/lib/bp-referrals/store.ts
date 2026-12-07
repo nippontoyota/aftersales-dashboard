@@ -895,6 +895,7 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     id: number;
     vehicle_reg_no: string | null;
     vehicle_model: string | null;
+    dms_vehicle_model: string | null;
     customer_phone: string | null;
     submitted_at: Date | string | null;
     validated_at: Date | string | null;
@@ -904,11 +905,12 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     total_sale: string | null;
   }>(
     `select r.referring_employee_id, r.referring_employee_name, r.referring_employee_branch,
-            r.id, r.vehicle_reg_no, r.vehicle_model, r.customer_phone, r.submitted_at,
+            r.id, r.vehicle_reg_no, r.vehicle_model, cl.vehicle_model as dms_vehicle_model,
+            r.customer_phone, r.submitted_at,
             r.validated_at, r.matched_ro_no, r.ro_matched_at, r.estimate_amount, dms.total_sale
      from bp_referrals r
      left join lateral (
-       select row_data->>'Total Sale' as total_sale
+       select row_data->>'Total Sale' as total_sale, row_data->>'VinNo' as vin_no
        from raw_upload_rows
        where report_type = 'ssrv089_bp'
          and r.matched_ro_no is not null and r.matched_ro_no <> ''
@@ -917,6 +919,7 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
        order by uploaded_at desc
        limit 1
      ) dms on true
+     left join ce_leads cl on cl.vin = upper(trim(dms.vin_no))
      where (r.validated_at is not null or r.ro_matched_at is not null)
        and ($1::text[] is null or r.assigned_branch = any($1::text[]))
      order by r.referring_employee_name nulls last, r.submitted_at`,
@@ -928,7 +931,13 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     employeeBranch: r.referring_employee_branch,
     referralId: r.id,
     vehicleRegNo: r.vehicle_reg_no,
-    vehicleModel: r.vehicle_model,
+    // Falls back to the VIN-derived model (matched RO's own DMS row -> the
+    // N-9 vehicle master in ce_leads) whenever the referring employee didn't
+    // supply one — same fallback group-report.ts's loadGroupReportRows
+    // already uses, added here 2026-12-08 at the user's request after
+    // noticing how often Vehicle Model was blank on a completed referral
+    // even though the real model is sitting in that RO's own upload data.
+    vehicleModel: r.vehicle_model ?? r.dms_vehicle_model,
     customerPhone: r.customer_phone,
     submittedAt: r.submitted_at,
     validatedAt: r.validated_at,
