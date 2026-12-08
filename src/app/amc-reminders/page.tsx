@@ -13,7 +13,7 @@ function UrgencyBadge({ overdueCount, pastExpiryCount, upcomingCount }: { overdu
   return <span className="rounded-full bg-info-soft px-2 py-1 text-[10px] font-semibold text-info">Upcoming ×{upcomingCount}</span>;
 }
 
-function RemindersTable({ rows }: { rows: AmcDealerReminderRow[] }) {
+function RemindersTable({ rows, backHref }: { rows: AmcDealerReminderRow[]; backHref: string }) {
   if (rows.length === 0) {
     return <div className="rounded-lg border border-dashed border-border-strong bg-surface p-8 text-center text-sm text-fg-subtle">No customers currently have a prepaid service due. Nothing to remind right now.</div>;
   }
@@ -28,7 +28,11 @@ function RemindersTable({ rows }: { rows: AmcDealerReminderRow[] }) {
         <tbody className="divide-y divide-border-subtle">
           {rows.map((row) => (
             <tr key={row.contractId} className="hover:bg-surface-2/60">
-              <td className="px-3 py-3 font-medium text-fg">{row.customerName || "Unnamed customer"}</td>
+              <td className="px-3 py-3 font-medium text-fg">
+                <Link href={`/ce/amc/${row.contractId}?from=${encodeURIComponent(backHref)}`} className="hover:text-accent-text hover:underline">
+                  {row.customerName || "Unnamed customer"}
+                </Link>
+              </td>
               <td className="px-3 py-3 text-fg-muted">{row.contactNumber || "—"}</td>
               <td className="px-3 py-3 font-mono text-[11px] text-fg-muted">{row.vin}</td>
               <td className="px-3 py-3 text-fg-muted">{row.model || "—"}</td>
@@ -91,7 +95,7 @@ export default async function AmcRemindersPage({ searchParams }: { searchParams:
         <div className="mx-auto w-full max-w-[1100px] p-6">
           <Intro />
           <div className="mb-4"><Summary rows={rows} /></div>
-          <RemindersTable rows={rows} />
+          <RemindersTable rows={rows} backHref="/amc-reminders" />
         </div>
       </AppShell>
     );
@@ -132,7 +136,7 @@ export default async function AmcRemindersPage({ searchParams }: { searchParams:
         {selected ? (
           <>
             <div className="mb-4"><Summary rows={rows} /></div>
-            <RemindersTable rows={rows} />
+            <RemindersTable rows={rows} backHref={`/amc-reminders?dealer=${selected}`} />
           </>
         ) : (
           <div className="rounded-lg border border-dashed border-border-strong bg-surface p-8 text-center text-sm text-fg-subtle">Pick a dealer above to see its AMC reminders.</div>
