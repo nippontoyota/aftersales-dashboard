@@ -37,8 +37,8 @@ export default async function VpBranchesPage({
 }) {
   const admin = await requireVpAccess();
   return (
-    // Branch detail lives inside the Regions section — no nav item of its own.
-    <VpShell identity={adminIdentityLabel(admin)}>
+    // Branch detail is a drill-down from Revenue Per Vehicle — no nav item of its own.
+    <VpShell identity={adminIdentityLabel(admin)} current="revenue-per-vehicle">
       <Suspense fallback={<DashboardPageSkeleton />}>
         <Branch searchParams={searchParams} vpUsername={admin.username} />
       </Suspense>

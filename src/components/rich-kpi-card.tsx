@@ -138,7 +138,7 @@ export function RichKpiCard({
         <div className="min-w-0">
           <div className="text-[11px] font-medium tracking-[0.01em] text-fg-subtle">{visualLabel ?? label}</div>
           <div className="mt-1 flex items-center gap-1.5">
-            <span className={`font-semibold tracking-tight tabular-nums text-fg ${compact ? "text-lg" : "text-2xl"}`}>{value}</span>
+            <span className={`tracking-tight tabular-nums text-fg ${compact ? "text-xl font-bold" : "text-2xl font-semibold"}`}>{value}</span>
             {trend ? <TrendChip trend={trend} /> : null}
           </div>
         </div>

@@ -47,7 +47,7 @@ function TkmCell({ spec, row }: { spec: MetricSpec; row: BranchReport }) {
     return <div className="w-20 text-right text-sm text-fg-faint">—</div>;
   }
   const ratio = actual === null ? null : actual / target;
-  const badgeClass = `flex h-6 w-full items-center justify-center rounded text-[11px] font-semibold tabular-nums ${slabBandClassName(ratio)}`;
+  const badgeClass = `flex h-6 w-full items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${slabBandClassName(ratio)}`;
   const label = ratio === null ? "—" : `${(ratio * 100).toFixed(1)}%`;
   const isTotal = row.branch === GROUP_LABEL;
   return (

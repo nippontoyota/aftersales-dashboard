@@ -63,15 +63,16 @@ export function VpHeader({
           {subtitle ? <p className="mt-1.5 max-w-xl text-[13px] leading-relaxed text-fg-subtle">{subtitle}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          {children}
           {dates && date && basePath ? (
-            <DateSelect dates={dates} selected={date} region="All" basePath={basePath} extraParams={dateExtraParams} />
+            <DateSelect dates={dates} selected={date} region="All" basePath={basePath} extraParams={dateExtraParams} buttonClassName="rounded-full" />
           ) : null}
+          {dates && date && basePath ? <span className="mx-0.5 h-5 w-px bg-border-subtle" aria-hidden="true" /> : null}
+          {children}
           <RaiseQueryButton flagHref={flagHref} />
           {downloadHref ? (
             <a
               href={downloadHref}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2 print:hidden"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2 print:hidden"
             >
               <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
                 <path d="M8 2v8m0 0-3-3m3 3 3-3M3 13h10" strokeLinecap="round" strokeLinejoin="round" />

@@ -38,7 +38,7 @@ export function VpQueriesPopup({ threads, unreadCount }: { threads: VpQueryThrea
             <div className="flex items-center gap-2">
               <Link
                 href={newQueryHref}
-                className="rounded-md bg-accent px-2.5 py-1 text-[11px] font-semibold text-on-accent hover:bg-accent-hover"
+                className="rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-on-accent hover:bg-accent-hover"
               >
                 New query
               </Link>

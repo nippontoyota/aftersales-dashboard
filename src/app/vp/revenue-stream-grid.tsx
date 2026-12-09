@@ -303,7 +303,7 @@ export function RevenueStreamGrid({ scopes, branches, date, holidays }: { scopes
                         <ScopeFigure
                           spec={row.detail}
                           scope={s}
-                          className={`ml-auto flex h-7 w-fit min-w-24 items-center justify-center rounded px-2 text-sm font-semibold tabular-nums ${softBandClassName(row.band.value(s), row.band.bands)}`}
+                          className={`ml-auto flex h-7 w-fit min-w-24 items-center justify-center rounded-full px-2.5 text-sm font-semibold tabular-nums ${softBandClassName(row.band.value(s), row.band.bands)}`}
                         >
                           {row.get(s)}
                         </ScopeFigure>
