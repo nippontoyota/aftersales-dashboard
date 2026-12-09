@@ -7,6 +7,7 @@ import { AutoRefresh } from "./auto-refresh";
 import { AdjustmentAckPopupGate } from "./adjustment-ack-popup-gate";
 import { HolidayMergePopupGate } from "./holiday-merge-popup-gate";
 import { QueryPopupGate } from "./query-popup-gate";
+import { OfferLeaderboardPopupGate } from "./offer-leaderboard-popup-gate";
 import { BpFollowUpPopupGate } from "./bp-followup-popup-gate";
 import { BpUrgentContactPopupGate } from "./bp-urgent-contact-popup-gate";
 import { ThemeToggle } from "./theme-toggle";
@@ -603,6 +604,7 @@ export function AppShell({
       <AutoRefresh />
       <QueryPopupGate />
       <HolidayMergePopupGate />
+      <OfferLeaderboardPopupGate />
       <AdjustmentAckPopupGate />
       {/* Harmless for every non-bp_manager role — both decide for
        * themselves, server-side, same convention as QueryPopupGate (see
