@@ -1,5 +1,6 @@
 import { BP_BAYS, bpBayUtilization, gsBayUtilization, GS_BAYS, sumBayUtilization, type BayUtilization } from "./bay-capacity";
-import { computeHeroSummary, computeKpiSummary, filterBranchesByRegion, grossProfitPerRo, revenuePerRo, type HeroSummary, type KpiSummary } from "./aggregate";
+import { computeHeroSummary, computeKpiSummary, filterBranchesByRegion, type HeroSummary, type KpiSummary } from "./aggregate";
+import { computeProfitBreakdown, computeUnitEconomics, type ProfitBreakdown, type UnitEconomics } from "./profit-economics";
 import { REGIONS, type RegionName } from "./regions";
 import { loadReportHoliday, loadReportHolidaySet } from "./report-holidays/store";
 import { latestNonHolidayDate, sundayOffWorkingDaysElapsedInMonth, sundayOffWorkingDaysInMonth } from "./reporting-date";
@@ -56,92 +57,11 @@ export type CeoRegionRollup = {
   gusSplit: GusSplitBreakdown;
 };
 
-/** The Profit family, properly weighted at whatever scope (group/region) the
- * caller sums branches to — see BranchReport's profit fields in report.ts
- * for the formulas, all verified against the user's "Critical KPI" reference
- * sheet. The per-RO figures are NOT averages of each branch's own ratio (see
- * aggregate.ts's grossProfitPerRo doc comment). */
-export type CeoProfitBreakdown = {
-  partsProfitMtd: number | null;
-  labourProfitMtd: number | null;
-  tglossMarginMtd: number | null;
-  grossProfitMtd: number | null;
-  gsGrossProfitPerRo: number | null;
-  bpGrossProfitPerRo: number | null;
-  blendedGrossProfitPerRo: number | null;
-};
-
-function computeProfitBreakdown(hero: HeroSummary): CeoProfitBreakdown {
-  const totalRo = hero.gusRoMtd !== null && hero.bpuRoMtd !== null ? hero.gusRoMtd + hero.bpuRoMtd : null;
-  return {
-    partsProfitMtd: hero.partsProfitMtd,
-    labourProfitMtd: hero.labourProfitMtd,
-    tglossMarginMtd: hero.tglossMarginMtd,
-    grossProfitMtd: hero.profitMtd,
-    gsGrossProfitPerRo: grossProfitPerRo(hero.gusLabourMtd, hero.gusPartsMtd, hero.gusRoMtd),
-    bpGrossProfitPerRo: grossProfitPerRo(hero.bpuLabourMtd, hero.bpuPartsMtd, hero.bpuRoMtd),
-    blendedGrossProfitPerRo: hero.profitMtd !== null && totalRo !== null && totalRo !== 0 ? hero.profitMtd / totalRo : null,
-  };
-}
-
-/** Revenue/Profit per RO (GS/BP/blended) plus bay counts and per-bay
- * productivity targets, at whatever scope (group/region) the caller sums
- * branches to — see ./aggregate.ts's revenuePerRo/grossProfitPerRo doc
- * comments for why these are summed-then-divided, never an average of each
- * branch's own ratio. gs/bpProfitPerRo duplicate what CeoProfitBreakdown
- * already carries at group level (harmless — the overview page just doesn't
- * re-render them there); the point of computing them uniformly here is that
- * region level never had a Profit/RO figure before this (2026-10-01).
- *
- * blendedRevenuePerRo is GS+BP revenue only (matches gs/bpRevenuePerRo's own
- * scope) — note this is narrower than blendedProfitPerRo, which divides the
- * full modelled profitMtd (incl. TGLOSS/External Sales) by total ROs. The
- * two aren't directly comparable as a margin ratio; see BranchReport's
- * blendedRevenuePerRoMtd doc comment in report.ts for the same note at
- * branch scope. */
-export type CeoUnitEconomics = {
-  gsRevenuePerRo: number | null;
-  bpRevenuePerRo: number | null;
-  blendedRevenuePerRo: number | null;
-  gsProfitPerRo: number | null;
-  bpProfitPerRo: number | null;
-  blendedProfitPerRo: number | null;
-  gsBays: number;
-  bpBays: number;
-  /** Ideal ROs/jobs per bay per day — GS is always the flat
-   * GS_STANDARD_PRODUCTIVITY_PER_BAY_PER_DAY constant (bay-capacity.ts)
-   * since it's algebraically derived from it; BP varies by job-mix. */
-  gsTargetPerBayPerDay: number | null;
-  bpTargetPerBayPerDay: number | null;
-};
-
-function computeUnitEconomics(
-  hero: HeroSummary,
-  gsUtil: { idealRoMtd: number; bays: number } | null,
-  bpUtil: { idealRoMtd: number; bays: number } | null,
-  workingDaysElapsed: number
-): CeoUnitEconomics {
-  const totalRo = hero.gusRoMtd !== null && hero.bpuRoMtd !== null ? hero.gusRoMtd + hero.bpuRoMtd : null;
-  const gsRevenueMtd = hero.gusPartsMtd !== null && hero.gusLabourMtd !== null ? hero.gusPartsMtd + hero.gusLabourMtd : null;
-  const bpRevenueMtd = hero.bpuPartsMtd !== null && hero.bpuLabourMtd !== null ? hero.bpuPartsMtd + hero.bpuLabourMtd : null;
-  const totalRevenue = gsRevenueMtd !== null && bpRevenueMtd !== null ? gsRevenueMtd + bpRevenueMtd : null;
-
-  const perBayPerDay = (util: { idealRoMtd: number; bays: number } | null) =>
-    util && util.bays > 0 && workingDaysElapsed > 0 ? util.idealRoMtd / util.bays / workingDaysElapsed : null;
-
-  return {
-    gsRevenuePerRo: revenuePerRo(hero.gusLabourMtd, hero.gusPartsMtd, hero.gusRoMtd),
-    bpRevenuePerRo: revenuePerRo(hero.bpuLabourMtd, hero.bpuPartsMtd, hero.bpuRoMtd),
-    blendedRevenuePerRo: totalRevenue !== null && totalRo !== null && totalRo !== 0 ? totalRevenue / totalRo : null,
-    gsProfitPerRo: grossProfitPerRo(hero.gusLabourMtd, hero.gusPartsMtd, hero.gusRoMtd),
-    bpProfitPerRo: grossProfitPerRo(hero.bpuLabourMtd, hero.bpuPartsMtd, hero.bpuRoMtd),
-    blendedProfitPerRo: hero.profitMtd !== null && totalRo !== null && totalRo !== 0 ? hero.profitMtd / totalRo : null,
-    gsBays: gsUtil?.bays ?? 0,
-    bpBays: bpUtil?.bays ?? 0,
-    gsTargetPerBayPerDay: perBayPerDay(gsUtil),
-    bpTargetPerBayPerDay: perBayPerDay(bpUtil),
-  };
-}
+/** Re-exported under their original CEO-specific names — the formulas
+ * themselves now live in profit-economics.ts, shared with vp-data.ts, so the
+ * two views can never drift apart (extracted 2026-12-09). */
+export type CeoProfitBreakdown = ProfitBreakdown;
+export type CeoUnitEconomics = UnitEconomics;
 
 /** Rule-based callout — the worst-pacing bay-utilization line across regions
  * (Group excluded, since "which region" is the useful signal), named down to

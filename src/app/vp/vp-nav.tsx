@@ -19,6 +19,7 @@ export const VP_NAV_ITEMS = [
   { href: "/vp/incentive-slab", label: "Incentive Slab Targets", key: "incentive-slab" as const },
   { href: "/vp/tkm-targets", label: "TKM Targets — This month", key: "tkm-targets" as const },
   { href: "/vp/tkm-targets-quarterly", label: "TKM Targets — Quarterly", key: "tkm-targets-quarterly" as const },
+  { href: "/vp/bay-utilization", label: "Bay Utilization & Profitability", key: "bay-utilization" as const },
 ];
 
 export type VpNavKey = (typeof VP_NAV_ITEMS)[number]["key"];
@@ -76,12 +77,23 @@ function TkmQuarterlyIcon() {
   );
 }
 
+function BayUtilizationIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
+      <rect x="2.5" y="10" width="3.5" height="7" rx="0.8" />
+      <rect x="8.25" y="6" width="3.5" height="11" rx="0.8" />
+      <rect x="14" y="3" width="3.5" height="14" rx="0.8" />
+    </svg>
+  );
+}
+
 const ICONS: Record<VpNavKey, () => React.ReactElement> = {
   overview: OverviewIcon,
   "revenue-per-vehicle": RevenuePerVehicleIcon,
   "incentive-slab": IncentiveSlabIcon,
   "tkm-targets": TkmMonthlyIcon,
   "tkm-targets-quarterly": TkmQuarterlyIcon,
+  "bay-utilization": BayUtilizationIcon,
 };
 
 /** Same idiom as app-shell.tsx's PanelIcon — a panel with a divider bar. */

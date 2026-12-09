@@ -3,20 +3,24 @@ import {
   computeHeroSummary,
   computeKpiSummary,
   filterBranchesByRegion,
+  grossProfitPerRo,
+  revenuePerRo,
   type AchievementTone,
   type HeroSummary,
   type KpiSummary,
 } from "./aggregate";
+import { BP_BAYS, bpBayUtilization, gsBayUtilization, GS_BAYS, sumBayUtilization, type BayUtilization } from "./bay-capacity";
 import { aggregateIncentiveSlabTargets } from "./incentive-slabs/aggregate";
 import { loadIncentiveSlabTargets, type IncentiveSlabTargets } from "./incentive-slabs/store";
 import { computePace, paceTone, type Pace } from "./pace";
+import { computeProfitBreakdown, computeUnitEconomics, type ProfitBreakdown, type UnitEconomics } from "./profit-economics";
 import { REGIONS, regionForBranch, type RegionName } from "./regions";
 import { buildReport, isBodyPaintOnly, type BranchReport, type Report } from "./report";
 import { listSnapshotDates } from "./snapshot-store";
 import { isDatePublished } from "./publish-store";
 import { loadScom205BranchesForDate } from "./scom205/store";
 import { loadReportHoliday, loadReportHolidaySet } from "./report-holidays/store";
-import { latestNonHolidayDate } from "./reporting-date";
+import { latestNonHolidayDate, sundayOffWorkingDaysElapsedInMonth } from "./reporting-date";
 
 /**
  * The data foundation for the VP Service view (/vp). Deliberately separate
@@ -30,6 +34,34 @@ export type VpRegionRollup = {
   branches: BranchReport[];
   hero: HeroSummary;
   kpis: KpiSummary;
+};
+
+/** GS/BP bay utilization at whatever scope (here, always Group) — same
+ * shape sumBayUtilization returns, named locally since vp-data.ts doesn't
+ * import ceo-data.ts's own CeoUtilization (kept the two views' data loaders
+ * independent, per this file's own module doc comment above). */
+export type VpUtilization = {
+  gs: ReturnType<typeof sumBayUtilization>;
+  bp: ReturnType<typeof sumBayUtilization>;
+};
+
+/** One branch's bay-utilization + profit/revenue-per-RO figures, for the
+ * "Bay Utilization & Profitability" page's click-to-expand branch-wise
+ * table (2026-12-09, the VP's own request — same figures CEO's own
+ * /ceo/branches table shows per branch, via the same gsBayUtilization/
+ * bpBayUtilization/grossProfitPerRo/revenuePerRo formulas). */
+export type VpBranchUtilRow = {
+  branch: string;
+  revenueMtd: number | null;
+  profitMtd: number | null;
+  gs: BayUtilization | null;
+  bp: BayUtilization | null;
+  gsProfitPerRo: number | null;
+  bpProfitPerRo: number | null;
+  blendedProfitPerRo: number | null;
+  gsRevenuePerRo: number | null;
+  bpRevenuePerRo: number | null;
+  blendedRevenuePerRo: number | null;
 };
 
 /**
@@ -120,8 +152,18 @@ export type VpData = {
    * upload is pickable now (branches are backfilling from January onward),
    * so this is expected, not an error. */
   report: Report | null;
-  group: { hero: HeroSummary; kpis: KpiSummary } | null;
+  group: {
+    hero: HeroSummary;
+    kpis: KpiSummary;
+    utilization: VpUtilization;
+    profit: ProfitBreakdown;
+    unitEconomics: UnitEconomics;
+  } | null;
   regions: VpRegionRollup[];
+  /** Company-wide, one row per branch — feeds the Bay Utilization &
+   * Profitability page's click-to-expand branch-wise table. Always []
+   * alongside group: null (no report yet). */
+  branchUtilization: VpBranchUtilRow[];
   /** [Group, Central, South, North] — the Executive Overview grid's columns, in display order. */
   scopes: VpScopeMetrics[];
   isPublished: boolean;
@@ -233,6 +275,29 @@ function buildScopeMetrics(
   };
 }
 
+/** One branch's bay-utilization + profit/revenue-per-RO row — see
+ * VpBranchUtilRow's doc comment. grossProfitPerRo/revenuePerRo take plain
+ * numbers (not a HeroSummary), so they work identically at single-branch
+ * scope as they do summed across a region/group. */
+function buildBranchUtilRow(branch: BranchReport, workingDaysElapsed: number): VpBranchUtilRow {
+  return {
+    branch: branch.branch,
+    revenueMtd: branch.totalRevenueStreamMtd,
+    profitMtd: branch.profitMtd,
+    gs: GS_BAYS[branch.branch] ? gsBayUtilization(branch.branch, branch.gusRoMtd, workingDaysElapsed) : null,
+    bp: BP_BAYS[branch.branch] ? bpBayUtilization(branch.branch, branch.bpuRoMtd, workingDaysElapsed) : null,
+    gsProfitPerRo: grossProfitPerRo(branch.gusLabourMtd, branch.gusPartsMtd, branch.gusRoMtd),
+    bpProfitPerRo: grossProfitPerRo(branch.bpuLabourMtd, branch.bpuPartsMtd, branch.bpuRoMtd),
+    blendedProfitPerRo:
+      branch.profitMtd !== null && branch.gusRoMtd !== null && branch.bpuRoMtd !== null && branch.gusRoMtd + branch.bpuRoMtd !== 0
+        ? branch.profitMtd / (branch.gusRoMtd + branch.bpuRoMtd)
+        : null,
+    gsRevenuePerRo: revenuePerRo(branch.gusLabourMtd, branch.gusPartsMtd, branch.gusRoMtd),
+    bpRevenuePerRo: revenuePerRo(branch.bpuLabourMtd, branch.bpuPartsMtd, branch.bpuRoMtd),
+    blendedRevenuePerRo: branch.blendedRevenuePerRoMtd,
+  };
+}
+
 /** Branches off-pace for their own TGLOSS incentive-slab target this month
  * (2026-09-25, the VP's "exception surfacing" ask) — graded against each
  * branch's own vasBillTarget via the same paceTone() the incentive slab
@@ -317,6 +382,7 @@ export async function loadVpData(requestedDate?: string): Promise<VpData | null>
       report: null,
       group: null,
       regions: [],
+      branchUtilization: [],
       scopes: [],
       isPublished: published,
       uploadedBranchCount: 0,
@@ -344,6 +410,19 @@ export async function loadVpData(requestedDate?: string): Promise<VpData | null>
 
   const hasCo01c = report.branches.some((b) => b.branch === "CO01C");
 
+  // Bay Utilization & Profitability page (2026-12-09, the VP's own request —
+  // same formulas as the CEO view, see profit-economics.ts/bay-capacity.ts's
+  // own doc comments): one row per branch, computed once and reused for
+  // both the branch-wise table and the group rollup below, same pattern
+  // ceo-data.ts uses for its own allRows.
+  const workingDaysElapsed = sundayOffWorkingDaysElapsedInMonth(date, holidaySet);
+  const branchUtilization: VpBranchUtilRow[] = report.branches.map((b) => buildBranchUtilRow(b, workingDaysElapsed));
+  const groupUtilization: VpUtilization = {
+    gs: sumBayUtilization(branchUtilization.map((r) => r.gs)),
+    bp: sumBayUtilization(branchUtilization.map((r) => r.bp)),
+  };
+  const groupHero = computeHeroSummary(report.branches);
+
   // Each loadGroupScope() call is a full buildReport() underneath — a dozen
   // more concurrent queries against the shared pool. Only worth paying for
   // once today's own upload is trustworthy enough to compare against (an
@@ -365,8 +444,15 @@ export async function loadVpData(requestedDate?: string): Promise<VpData | null>
     date,
     dates,
     report,
-    group: { hero: computeHeroSummary(report.branches), kpis: computeKpiSummary(report.branches) },
+    group: {
+      hero: groupHero,
+      kpis: computeKpiSummary(report.branches),
+      utilization: groupUtilization,
+      profit: computeProfitBreakdown(groupHero),
+      unitEconomics: computeUnitEconomics(groupHero, groupUtilization.gs, groupUtilization.bp, workingDaysElapsed),
+    },
     regions,
+    branchUtilization,
     scopes,
     tglossExceptions: computeTglossExceptions(report.branches, date, holidaySet),
     isPublished: published,
