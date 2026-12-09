@@ -6,16 +6,26 @@ import { getCurrentAdmin } from "@/lib/auth";
 import { loadNavState } from "@/lib/dashboard-data";
 import { formatCeDate, indiaDate } from "@/lib/ce/rules";
 import { loadAmcDealerReminders, type AmcDealerReminderRow } from "@/lib/amc/store";
+import { amcUrgencyBucket, type AmcUrgencyBucket } from "@/lib/amc/rules";
+
+function isUrgencyBucket(value: string | undefined): value is AmcUrgencyBucket {
+  return value === "at_risk" || value === "overdue" || value === "upcoming";
+}
+
+function DownloadIcon() {
+  return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-3.5 w-3.5" aria-hidden="true"><path d="M8 2v8m0 0 3-3m-3 3-3-3M2.5 11.5V13a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
 
 function UrgencyBadge({ overdueCount, pastExpiryCount, upcomingCount }: { overdueCount: number; pastExpiryCount: number; upcomingCount: number }) {
-  if (pastExpiryCount > 0) return <span className="rounded-full bg-bad-soft px-2 py-1 text-[10px] font-semibold text-bad">At risk of lapsing</span>;
-  if (overdueCount > 0) return <span className="rounded-full bg-warn-soft px-2 py-1 text-[10px] font-semibold text-warn">Overdue ×{overdueCount}</span>;
+  const bucket = amcUrgencyBucket({ pastExpiryCount, overdueCount });
+  if (bucket === "at_risk") return <span className="rounded-full bg-bad-soft px-2 py-1 text-[10px] font-semibold text-bad">At risk of lapsing</span>;
+  if (bucket === "overdue") return <span className="rounded-full bg-warn-soft px-2 py-1 text-[10px] font-semibold text-warn">Overdue ×{overdueCount}</span>;
   return <span className="rounded-full bg-info-soft px-2 py-1 text-[10px] font-semibold text-info">Upcoming ×{upcomingCount}</span>;
 }
 
-function RemindersTable({ rows, backHref }: { rows: AmcDealerReminderRow[]; backHref: string }) {
+function RemindersTable({ rows, backHref, emptyMessage }: { rows: AmcDealerReminderRow[]; backHref: string; emptyMessage: string }) {
   if (rows.length === 0) {
-    return <div className="rounded-lg border border-dashed border-border-strong bg-surface p-8 text-center text-sm text-fg-subtle">No customers currently have a prepaid service due. Nothing to remind right now.</div>;
+    return <div className="rounded-lg border border-dashed border-border-strong bg-surface p-8 text-center text-sm text-fg-subtle">{emptyMessage}</div>;
   }
   return (
     <div className="overflow-x-auto rounded-lg border border-border bg-surface shadow-card">
@@ -47,15 +57,37 @@ function RemindersTable({ rows, backHref }: { rows: AmcDealerReminderRow[]; back
   );
 }
 
-function Summary({ rows }: { rows: AmcDealerReminderRow[] }) {
-  const atRisk = rows.filter((r) => r.pastExpiryCount > 0).length;
-  const overdue = rows.filter((r) => r.pastExpiryCount === 0 && r.overdueCount > 0).length;
-  const upcoming = rows.length - atRisk - overdue;
+const CARD_STYLE: Record<AmcUrgencyBucket, { label: string; border: string; bg: string; text: string; ring: string }> = {
+  at_risk: { label: "At risk of lapsing", border: "border-bad-soft", bg: "bg-bad-soft", text: "text-bad", ring: "ring-bad" },
+  overdue: { label: "Overdue", border: "border-warn-soft", bg: "bg-warn-soft", text: "text-warn", ring: "ring-warn" },
+  upcoming: { label: "Upcoming", border: "border-info-soft", bg: "bg-info-soft", text: "text-info", ring: "ring-info" },
+};
+
+/** Each card links to itself with ?status=<bucket> set, except the
+ * currently-active one, which links back with status cleared — click to
+ * filter the table below, click again to see everything. Counts always
+ * reflect the full, unfiltered row set so switching cards never changes
+ * what the other two numbers say. */
+function Summary({ rows, selected, statusHref }: { rows: AmcDealerReminderRow[]; selected: AmcUrgencyBucket | null; statusHref: (status?: AmcUrgencyBucket) => string }) {
+  const counts: Record<AmcUrgencyBucket, number> = { at_risk: 0, overdue: 0, upcoming: 0 };
+  for (const row of rows) counts[amcUrgencyBucket(row)] += 1;
   return (
     <div className="grid grid-cols-3 gap-3">
-      <div className="rounded-lg border border-bad-soft bg-bad-soft p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-bad">At risk of lapsing</p><p className="mt-1 text-2xl font-semibold text-bad">{atRisk}</p></div>
-      <div className="rounded-lg border border-warn-soft bg-warn-soft p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-warn">Overdue</p><p className="mt-1 text-2xl font-semibold text-warn">{overdue}</p></div>
-      <div className="rounded-lg border border-info-soft bg-info-soft p-4"><p className="text-[10px] font-semibold uppercase tracking-wide text-info">Upcoming</p><p className="mt-1 text-2xl font-semibold text-info">{upcoming}</p></div>
+      {(Object.keys(CARD_STYLE) as AmcUrgencyBucket[]).map((bucket) => {
+        const style = CARD_STYLE[bucket];
+        const active = selected === bucket;
+        return (
+          <Link
+            key={bucket}
+            href={statusHref(active ? undefined : bucket)}
+            aria-current={active ? "page" : undefined}
+            className={`block rounded-lg border p-4 text-left transition hover:brightness-95 ${style.border} ${style.bg} ${active ? `ring-2 ring-offset-2 ring-offset-canvas ${style.ring}` : ""}`}
+          >
+            <p className={`text-[10px] font-semibold uppercase tracking-wide ${style.text}`}>{style.label}</p>
+            <p className={`mt-1 text-2xl font-semibold ${style.text}`}>{counts[bucket]}</p>
+          </Link>
+        );
+      })}
     </div>
   );
 }
@@ -69,16 +101,35 @@ const Intro = () => (
   </div>
 );
 
-export default async function AmcRemindersPage({ searchParams }: { searchParams: Promise<{ dealer?: string }> }) {
+const NOTHING_DUE_MESSAGE = "No customers currently have a prepaid service due. Nothing to remind right now.";
+const NO_MATCH_MESSAGE = "No customers in this category right now.";
+
+function DownloadLink({ href }: { href: string }) {
+  return (
+    <a
+      href={href}
+      className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-border-strong px-3 text-xs font-medium text-fg-muted hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      <DownloadIcon /> Download Excel
+    </a>
+  );
+}
+
+export default async function AmcRemindersPage({ searchParams }: { searchParams: Promise<{ dealer?: string; status?: string }> }) {
   const admin = await getCurrentAdmin();
   if (!admin) redirect("/login");
   if (admin.role !== "branch" && admin.role !== "hq") redirect("/dashboard");
 
   const today = indiaDate();
   const nav = await loadNavState(admin);
+  const { status } = await searchParams;
+  const selectedStatus = isUrgencyBucket(status) ? status : null;
 
   if (admin.role === "branch") {
     const { rows } = await loadAmcDealerReminders(admin.branch, today);
+    const filteredRows = selectedStatus ? rows.filter((row) => amcUrgencyBucket(row) === selectedStatus) : rows;
+    const statusHref = (next?: AmcUrgencyBucket) => `/amc-reminders${next ? `?status=${next}` : ""}`;
+    const exportHref = `/api/amc-reminders/export${selectedStatus ? `?status=${selectedStatus}` : ""}`;
     return (
       <AppShell
         current="amc-reminders"
@@ -94,8 +145,9 @@ export default async function AmcRemindersPage({ searchParams }: { searchParams:
       >
         <div className="mx-auto w-full max-w-[1100px] p-6">
           <Intro />
-          <div className="mb-4"><Summary rows={rows} /></div>
-          <RemindersTable rows={rows} backHref="/amc-reminders" />
+          <div className="mb-4"><Summary rows={rows} selected={selectedStatus} statusHref={statusHref} /></div>
+          <div className="mb-3 flex items-center justify-end"><DownloadLink href={exportHref} /></div>
+          <RemindersTable rows={filteredRows} backHref={statusHref(selectedStatus ?? undefined)} emptyMessage={selectedStatus ? NO_MATCH_MESSAGE : NOTHING_DUE_MESSAGE} />
         </div>
       </AppShell>
     );
@@ -103,8 +155,16 @@ export default async function AmcRemindersPage({ searchParams }: { searchParams:
 
   const branchCodes = await listBranchCodes();
   const { dealer } = await searchParams;
-  const selected = dealer && branchCodes.includes(dealer) ? dealer : null;
-  const rows = selected ? (await loadAmcDealerReminders(selected, today)).rows : [];
+  const selectedDealer = dealer && branchCodes.includes(dealer) ? dealer : null;
+  const rows = selectedDealer ? (await loadAmcDealerReminders(selectedDealer, today)).rows : [];
+  const filteredRows = selectedStatus ? rows.filter((row) => amcUrgencyBucket(row) === selectedStatus) : rows;
+  const statusHref = (next?: AmcUrgencyBucket) => {
+    const params = new URLSearchParams();
+    if (selectedDealer) params.set("dealer", selectedDealer);
+    if (next) params.set("status", next);
+    return `/amc-reminders${params.size ? `?${params}` : ""}`;
+  };
+  const exportHref = selectedDealer ? `/api/amc-reminders/export?dealer=${selectedDealer}${selectedStatus ? `&status=${selectedStatus}` : ""}` : "";
 
   return (
     <AppShell
@@ -125,18 +185,19 @@ export default async function AmcRemindersPage({ searchParams }: { searchParams:
           {branchCodes.map((code) => (
             <Link
               key={code}
-              href={`/amc-reminders?dealer=${code}`}
-              aria-current={selected === code ? "page" : undefined}
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium ${selected === code ? "border-accent bg-accent-soft text-accent-text" : "border-border-strong text-fg-muted hover:bg-surface-2"}`}
+              href={`/amc-reminders?dealer=${code}${selectedStatus ? `&status=${selectedStatus}` : ""}`}
+              aria-current={selectedDealer === code ? "page" : undefined}
+              className={`rounded-full border px-3 py-1.5 text-xs font-medium ${selectedDealer === code ? "border-accent bg-accent-soft text-accent-text" : "border-border-strong text-fg-muted hover:bg-surface-2"}`}
             >
               {code}
             </Link>
           ))}
         </div>
-        {selected ? (
+        {selectedDealer ? (
           <>
-            <div className="mb-4"><Summary rows={rows} /></div>
-            <RemindersTable rows={rows} backHref={`/amc-reminders?dealer=${selected}`} />
+            <div className="mb-4"><Summary rows={rows} selected={selectedStatus} statusHref={statusHref} /></div>
+            <div className="mb-3 flex items-center justify-end"><DownloadLink href={exportHref} /></div>
+            <RemindersTable rows={filteredRows} backHref={statusHref(selectedStatus ?? undefined)} emptyMessage={selectedStatus ? NO_MATCH_MESSAGE : NOTHING_DUE_MESSAGE} />
           </>
         ) : (
           <div className="rounded-lg border border-dashed border-border-strong bg-surface p-8 text-center text-sm text-fg-subtle">Pick a dealer above to see its AMC reminders.</div>

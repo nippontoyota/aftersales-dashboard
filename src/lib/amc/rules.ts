@@ -57,6 +57,18 @@ export type AmcMilestoneDue = {
   pastExpiry: boolean;
 };
 
+export type AmcUrgencyBucket = "at_risk" | "overdue" | "upcoming";
+
+/** Same precedence the branch reminders page's badge/summary cards use:
+ * a contract with any milestone past its own expiry is "at risk of
+ * lapsing" regardless of what else is pending, then plain overdue, else
+ * upcoming. Shared so the page and its Excel export can't drift apart. */
+export function amcUrgencyBucket(row: { pastExpiryCount: number; overdueCount: number }): AmcUrgencyBucket {
+  if (row.pastExpiryCount > 0) return "at_risk";
+  if (row.overdueCount > 0) return "overdue";
+  return "upcoming";
+}
+
 export function amcMilestoneDueDate(input: {
   purchaseDate: string;
   expiryDate: string;
