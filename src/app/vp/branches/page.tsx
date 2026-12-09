@@ -105,10 +105,12 @@ async function Branch({
 
   return (
     <div className="mx-auto max-w-[1200px] px-6 py-8">
-      {/* Sticky under VpShell's own top bar, same as the Executive Overview —
-          the branch picker/date/flag controls stay reachable while scrolling
-          the long metrics table below. */}
-      <div className="sticky top-14 z-20 bg-canvas print:static">
+      {/* Sticky at the top of VpShell's own <main> — its h-14 top bar is a
+          sibling outside <main>, not overlapping it, so top-0 (not top-14)
+          is what actually pins this flush, no gap above it (2026-12-09 fix).
+          Keeps the branch picker/date/flag controls reachable while
+          scrolling the long metrics table below. */}
+      <div className="sticky top-0 z-20 bg-canvas print:static">
         <VpHeader
           eyebrow="Nippon Group · Service"
           title={branch.branch}
