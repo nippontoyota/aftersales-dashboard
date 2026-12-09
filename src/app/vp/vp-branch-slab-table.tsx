@@ -148,6 +148,7 @@ export function VpBranchSlabTable({
   incentiveSlabTargets,
   date,
   holidays,
+  defaultOpen,
 }: {
   branches: BranchReport[];
   group: VpScopeMetrics;
@@ -155,6 +156,7 @@ export function VpBranchSlabTable({
   date: string;
   /** HQ-flagged report_holidays, as plain strings — same convention as IncentiveSlabIndicator's `holidays` prop. */
   holidays: string[];
+  defaultOpen?: boolean;
 }) {
   const holidaySet = new Set(holidays);
 
@@ -175,6 +177,7 @@ export function VpBranchSlabTable({
       subtitle="Target and % achievement for each slab, graded against Total Revenue Stream — colour reflects month-end pace, solid green once actually achieved, dashed green while on pace"
       branches={withTotal}
       columns={columns}
+      defaultOpen={defaultOpen}
       scroll={false}
       roomy
       renderBranchCell={(row) => <VpBranchLabel label={row.branch} />}

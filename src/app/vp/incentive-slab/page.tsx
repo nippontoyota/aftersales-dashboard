@@ -91,7 +91,7 @@ async function IncentiveSlabPage({
         />
 
         <div className="mt-5">
-          <VpBranchSlabTable branches={data.report.branches} group={data.scopes[0]} incentiveSlabTargets={data.incentiveSlabTargetsByBranch} date={data.date} holidays={data.holidays} />
+          <VpBranchSlabTable branches={data.report.branches} group={data.scopes[0]} incentiveSlabTargets={data.incentiveSlabTargetsByBranch} date={data.date} holidays={data.holidays} defaultOpen />
         </div>
 
         <FlagComposer page="overview" date={data.date} />

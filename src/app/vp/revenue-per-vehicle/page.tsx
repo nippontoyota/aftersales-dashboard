@@ -119,6 +119,7 @@ async function RevenuePerVehiclePage({
           <RevenuePerVehicleTable
             branches={data.report.branches}
             variant="compact"
+            defaultOpen
             bpOnlyRevenueTotals
             renderBranchCell={(row) => <VpBranchLabel label={row.branch} />}
             renderGusCell={(row, metric, value, plain) => {

@@ -91,7 +91,7 @@ async function TkmTargetsPage({
         />
 
         <div className="mt-5">
-          <VpTkmMonthlyTable branches={data.report.branches} />
+          <VpTkmMonthlyTable branches={data.report.branches} defaultOpen />
         </div>
 
         <FlagComposer page="overview" date={data.date} />

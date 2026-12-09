@@ -128,7 +128,7 @@ function TargetPenetrationCell({ row, actual, target, metric }: { row: BranchRep
   );
 }
 
-export function VpTkmMonthlyTable({ branches }: { branches: BranchReport[] }) {
+export function VpTkmMonthlyTable({ branches, defaultOpen }: { branches: BranchReport[]; defaultOpen?: boolean }) {
   const kpis = computeKpiSummary(branches);
   const rows = [...branches].sort(regionSort);
   const groupRow: BranchReport = {
@@ -164,6 +164,7 @@ export function VpTkmMonthlyTable({ branches }: { branches: BranchReport[] }) {
       subtitle="Achieved / target and % for the month so far, per branch · Engine Flush and Injector Cleaner are % of PM Actual, graded against a 20% target"
       branches={rows.length > 0 ? [groupRow, ...rows] : rows}
       columns={columns}
+      defaultOpen={defaultOpen}
       scroll={false}
       roomy
       renderBranchCell={(row) => <VpBranchLabel label={row.branch} />}
