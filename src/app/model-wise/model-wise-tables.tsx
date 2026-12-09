@@ -1,4 +1,6 @@
-import { Fragment } from "react";
+"use client";
+
+import { Fragment, useState } from "react";
 import { formatCompactCurrency, formatCompact } from "@/lib/format";
 import { VEHICLE_BRANDS, type VehicleBrand } from "@/lib/model-wise/brand";
 
@@ -19,6 +21,38 @@ function perCar(amount: number, ros: number): number | null {
   return ros > 0 ? amount / ros : null;
 }
 
+/** The Group figure every section's own branch-wise detail used to bury as
+ * the last row of a long scroll — now shown first, with the branch-by-
+ * branch table collapsed behind this toggle until asked for (2026-12-09,
+ * at the VP's request). One shared row so all three table shapes below
+ * (Parts/Labour, TGLOSS, multi-item) open and close the same way. */
+function ExpandToggleRow({ colSpan, expanded, onToggle }: { colSpan: number; expanded: boolean; onToggle: () => void }) {
+  return (
+    <tr className="border-t border-border-subtle">
+      <td colSpan={colSpan} className="p-0">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex w-full items-center gap-1.5 px-4 py-2 text-left text-[11.5px] font-medium text-fg-subtle hover:bg-surface-2/60 hover:text-fg"
+        >
+          <svg
+            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 ${expanded ? "rotate-90" : ""}`}
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
+            <path d="M6 3.5l5 4.5-5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {expanded ? "Hide branch-wise breakdown" : "Show branch-wise breakdown"}
+        </button>
+      </td>
+    </tr>
+  );
+}
+
 export type PartsLabourRow = {
   branch: string;
   byBrand: Record<VehicleBrand, { ros: number; parts: number; labour: number }>;
@@ -30,6 +64,7 @@ export type PartsLabourRow = {
  * Excel sheets, branches as rows instead of their side-by-side brand blocks
  * transposed into one sticky-header table. */
 export function PartsLabourBrandTable({ title, rows, total }: { title: string; rows: PartsLabourRow[]; total: PartsLabourRow["byBrand"] }) {
+  const [expanded, setExpanded] = useState(false);
   return (
     <div className="overflow-auto rounded-xl border border-border bg-surface shadow-card">
       <table className="w-full border-separate border-spacing-0 text-[12.5px]">
@@ -74,35 +109,8 @@ export function PartsLabourBrandTable({ title, rows, total }: { title: string; r
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={row.branch} className="border-t border-border-subtle hover:bg-surface-2/40">
-              <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-surface py-1.5 pl-4 pr-3 font-medium text-fg">{row.branch}</td>
-              {VEHICLE_BRANDS.map((brand) => {
-                const f = row.byBrand[brand];
-                return (
-                  <Fragment key={brand}>
-                    <td className={`whitespace-nowrap border-l-2 border-border-strong px-2 py-1.5 text-right tabular-nums text-fg ${COL_ROS}`}>
-                      {formatCompact(f.ros)}
-                    </td>
-                    <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_AMOUNT}`}>
-                      {formatCompactCurrency(f.parts)}
-                    </td>
-                    <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_AMOUNT}`}>
-                      {formatCompactCurrency(f.labour)}
-                    </td>
-                    <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg-muted ${COL_PER_CAR}`}>
-                      {formatCompactCurrency(perCar(f.parts, f.ros))}
-                    </td>
-                    <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg-muted ${COL_PER_CAR}`}>
-                      {formatCompactCurrency(perCar(f.labour, f.ros))}
-                    </td>
-                  </Fragment>
-                );
-              })}
-            </tr>
-          ))}
           <tr className="border-t border-border bg-accent-soft/50 font-semibold">
-            <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-accent-soft/50 py-1.5 pl-4 pr-3 text-fg">Company Total</td>
+            <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-accent-soft/50 py-1.5 pl-4 pr-3 text-fg">Group</td>
             {VEHICLE_BRANDS.map((brand) => {
               const f = total[brand];
               return (
@@ -126,6 +134,35 @@ export function PartsLabourBrandTable({ title, rows, total }: { title: string; r
               );
             })}
           </tr>
+          <ExpandToggleRow colSpan={1 + VEHICLE_BRANDS.length * 5} expanded={expanded} onToggle={() => setExpanded((e) => !e)} />
+          {expanded &&
+            rows.map((row) => (
+              <tr key={row.branch} className="border-t border-border-subtle hover:bg-surface-2/40">
+                <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-surface py-1.5 pl-4 pr-3 font-medium text-fg">{row.branch}</td>
+                {VEHICLE_BRANDS.map((brand) => {
+                  const f = row.byBrand[brand];
+                  return (
+                    <Fragment key={brand}>
+                      <td className={`whitespace-nowrap border-l-2 border-border-strong px-2 py-1.5 text-right tabular-nums text-fg ${COL_ROS}`}>
+                        {formatCompact(f.ros)}
+                      </td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_AMOUNT}`}>
+                        {formatCompactCurrency(f.parts)}
+                      </td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_AMOUNT}`}>
+                        {formatCompactCurrency(f.labour)}
+                      </td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg-muted ${COL_PER_CAR}`}>
+                        {formatCompactCurrency(perCar(f.parts, f.ros))}
+                      </td>
+                      <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg-muted ${COL_PER_CAR}`}>
+                        {formatCompactCurrency(perCar(f.labour, f.ros))}
+                      </td>
+                    </Fragment>
+                  );
+                })}
+              </tr>
+            ))}
         </tbody>
       </table>
     </div>
@@ -135,6 +172,7 @@ export function PartsLabourBrandTable({ title, rows, total }: { title: string; r
 export type TglossRow = { branch: string; byBrand: Record<VehicleBrand, number> };
 
 export function TglossBrandTable({ rows, total }: { rows: TglossRow[]; total: Record<VehicleBrand, number> }) {
+  const [expanded, setExpanded] = useState(false);
   return (
     <div className="overflow-auto rounded-xl border border-border bg-surface shadow-card">
       <table className="w-full border-separate border-spacing-0 text-[12.5px]">
@@ -151,24 +189,26 @@ export function TglossBrandTable({ rows, total }: { rows: TglossRow[]; total: Re
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={row.branch} className="border-t border-border-subtle hover:bg-surface-2/40">
-              <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-surface py-1.5 pl-4 pr-3 font-medium text-fg">{row.branch}</td>
-              {VEHICLE_BRANDS.map((brand) => (
-                <td key={brand} className={`whitespace-nowrap border-l-2 border-border-strong px-3 py-1.5 text-right tabular-nums text-fg ${COL_AMOUNT}`}>
-                  {formatCompactCurrency(row.byBrand[brand])}
-                </td>
-              ))}
-            </tr>
-          ))}
           <tr className="border-t border-border bg-accent-soft/50 font-semibold">
-            <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-accent-soft/50 py-1.5 pl-4 pr-3 text-fg">Company Total</td>
+            <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-accent-soft/50 py-1.5 pl-4 pr-3 text-fg">Group</td>
             {VEHICLE_BRANDS.map((brand) => (
               <td key={brand} className={`whitespace-nowrap border-l-2 border-border-strong px-3 py-1.5 text-right tabular-nums ${COL_AMOUNT}`}>
                 {formatCompactCurrency(total[brand])}
               </td>
             ))}
           </tr>
+          <ExpandToggleRow colSpan={1 + VEHICLE_BRANDS.length} expanded={expanded} onToggle={() => setExpanded((e) => !e)} />
+          {expanded &&
+            rows.map((row) => (
+              <tr key={row.branch} className="border-t border-border-subtle hover:bg-surface-2/40">
+                <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-surface py-1.5 pl-4 pr-3 font-medium text-fg">{row.branch}</td>
+                {VEHICLE_BRANDS.map((brand) => (
+                  <td key={brand} className={`whitespace-nowrap border-l-2 border-border-strong px-3 py-1.5 text-right tabular-nums text-fg ${COL_AMOUNT}`}>
+                    {formatCompactCurrency(row.byBrand[brand])}
+                  </td>
+                ))}
+              </tr>
+            ))}
         </tbody>
       </table>
     </div>
@@ -195,6 +235,7 @@ export function MultiItemBrandTable<ItemKey extends string>({
   rows: MultiItemRow<ItemKey>[];
   total: Record<ItemKey, Record<VehicleBrand, ItemFiguresLite>>;
 }) {
+  const [expanded, setExpanded] = useState(false);
   return (
     <div className="overflow-auto rounded-xl border border-border bg-surface shadow-card">
       <table className="w-full border-separate border-spacing-0 text-[12.5px]">
@@ -247,26 +288,8 @@ export function MultiItemBrandTable<ItemKey extends string>({
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={row.branch} className="border-t border-border-subtle hover:bg-surface-2/40">
-              <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-surface py-1.5 pl-4 pr-3 font-medium text-fg">{row.branch}</td>
-              {sections.map((section) =>
-                VEHICLE_BRANDS.map((brand, i) => {
-                  const f = row.byItem[section.key][brand];
-                  return (
-                    <Fragment key={`${section.key}-${brand}`}>
-                      <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_COUNT} ${i === 0 ? "border-l-2 border-border-strong" : ""}`}>
-                        {formatCompact(f.count)}
-                      </td>
-                      <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_REVENUE}`}>{formatCompactCurrency(f.revenue)}</td>
-                    </Fragment>
-                  );
-                }),
-              )}
-            </tr>
-          ))}
           <tr className="border-t border-border bg-accent-soft/50 font-semibold">
-            <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-accent-soft/50 py-1.5 pl-4 pr-3 text-fg">Company Total</td>
+            <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-accent-soft/50 py-1.5 pl-4 pr-3 text-fg">Group</td>
             {sections.map((section) =>
               VEHICLE_BRANDS.map((brand, i) => {
                 const f = total[section.key][brand];
@@ -281,6 +304,26 @@ export function MultiItemBrandTable<ItemKey extends string>({
               }),
             )}
           </tr>
+          <ExpandToggleRow colSpan={1 + sections.length * VEHICLE_BRANDS.length * 2} expanded={expanded} onToggle={() => setExpanded((e) => !e)} />
+          {expanded &&
+            rows.map((row) => (
+              <tr key={row.branch} className="border-t border-border-subtle hover:bg-surface-2/40">
+                <td className="sticky left-0 z-10 whitespace-nowrap border-r border-border-subtle bg-surface py-1.5 pl-4 pr-3 font-medium text-fg">{row.branch}</td>
+                {sections.map((section) =>
+                  VEHICLE_BRANDS.map((brand, i) => {
+                    const f = row.byItem[section.key][brand];
+                    return (
+                      <Fragment key={`${section.key}-${brand}`}>
+                        <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_COUNT} ${i === 0 ? "border-l-2 border-border-strong" : ""}`}>
+                          {formatCompact(f.count)}
+                        </td>
+                        <td className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-fg ${COL_REVENUE}`}>{formatCompactCurrency(f.revenue)}</td>
+                      </Fragment>
+                    );
+                  }),
+                )}
+              </tr>
+            ))}
         </tbody>
       </table>
     </div>
