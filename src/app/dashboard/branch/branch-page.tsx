@@ -107,6 +107,17 @@ export function BranchAccountPage({
         )}
       </div>
       <div className="mt-4">
+        <div className="mb-2 flex items-center justify-end">
+          <a
+            href={`/api/close-sa-analytics/export?date=${date}`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2"
+          >
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="M8 2v8m0 0-3-3m3 3 3-3M3 13h10" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Download Excel
+          </a>
+        </div>
         <SaAnalyticsSections
           totals={closeSaTotals}
           accessoriesStaffNamesByBranch={new Map([[branch, accessoriesStaffNames]])}
