@@ -47,6 +47,30 @@ const NAME_OVERRIDE: Record<string, string> = {
   motorspot: "CO01B",
 };
 
+/**
+ * The Inactive Customer Referral program ("3C") routes the opposite way
+ * from BP referrals at the three locations with a dedicated Body & Paint
+ * branch: a 3C referral from that location credits the paired main branch,
+ * not the B&P-only branch itself — e.g. a Kalamassery 3C referral goes to
+ * CO01B, never CO01E. Per the user's decision (2026-12-10). BP Referrals
+ * are unaffected and keep routing to the B&P-only branch via
+ * resolveBranchCode() above.
+ */
+const BP_ONLY_TO_MAIN_BRANCH: Record<string, string> = {
+  CO01E: "CO01B",
+  KL01B: "KL01A",
+  TR01B: "TR01A",
+};
+
+/** Applies the 3C-only redirect above to an already-resolved branch code
+ * (from resolveBranchCode(), or a dealer_code already matching a real
+ * branch). Returns the code unchanged when it isn't one of the three
+ * B&P-only branches, or when it's null. */
+export function redirectBpOnlyBranchForInactiveReferral(code: string | null): string | null {
+  if (!code) return null;
+  return BP_ONLY_TO_MAIN_BRANCH[code] ?? code;
+}
+
 function normalize(s: string): string {
   return s.trim().toLowerCase();
 }
