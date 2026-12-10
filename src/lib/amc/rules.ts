@@ -69,6 +69,29 @@ export function amcUrgencyBucket(row: { pastExpiryCount: number; overdueCount: n
   return "upcoming";
 }
 
+export type AmcMileageSource = "dms" | "manual";
+export type AmcMileageReading = { mileage: number; date: string; source: AmcMileageSource };
+
+/** Merges the DMS-derived mileage/date (ce_leads' N chain) with a manual
+ * "serviced elsewhere" correction (2026-12-10, at the user's request — see
+ * amc_lead_workflow's manual_mileage* columns), same "most recent date
+ * wins" precedence as ce/rules.ts's mergeCeServiceTimeline. A manual
+ * correction exists specifically to catch a service visit at another
+ * dealer that ce_leads never saw, so whichever reading is newer is always
+ * the truer picture of the vehicle's current mileage — not necessarily
+ * the manual one every time (the DMS chain keeps updating too). Null when
+ * neither side has a usable reading. */
+export function mergeAmcMileage(
+  dmsMileage: number | null, dmsDate: string | null,
+  manualMileage: number | null, manualDate: string | null,
+): AmcMileageReading | null {
+  const dms: AmcMileageReading | null = dmsMileage !== null && dmsDate ? { mileage: dmsMileage, date: dmsDate, source: "dms" } : null;
+  const manual: AmcMileageReading | null = manualMileage !== null && manualDate ? { mileage: manualMileage, date: manualDate, source: "manual" } : null;
+  if (!dms) return manual;
+  if (!manual) return dms;
+  return manual.date >= dms.date ? manual : dms;
+}
+
 export function amcMilestoneDueDate(input: {
   purchaseDate: string;
   expiryDate: string;

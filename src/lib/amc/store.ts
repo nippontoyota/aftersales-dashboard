@@ -1,7 +1,7 @@
 import "server-only";
 import { pool } from "@/lib/db";
 import { deriveCeCallUpdate, indiaDate, type CeCallStatus, type CeFollowUpFilter, type CeStatus } from "../ce/rules";
-import { amcMilestoneDueDate } from "./rules";
+import { amcMilestoneDueDate, mergeAmcMileage, type AmcMileageSource } from "./rules";
 
 function dateOnly(value: unknown): string {
   return String(value ?? "").slice(0, 10);
@@ -59,11 +59,15 @@ async function dueSummaryByContract(contractIds: string[]): Promise<Map<string, 
     milestone_km: string;
     n_mileage: string | null;
     n_report_date: string | null;
+    manual_mileage: string | null;
+    manual_mileage_date: string | null;
   }>(
     `select c.id as amc_contract_id, c.purchase_date::text, c.expiry_date::text, m.milestone_km,
-            l.n_mileage, l.n_report_date::text
+            l.n_mileage, l.n_report_date::text,
+            w.manual_mileage, w.manual_mileage_date::text
      from amc_pm_milestones m
      join amc_contracts c on c.id = m.amc_contract_id
+     join amc_lead_workflow w on w.amc_contract_id = c.id
      left join ce_leads l on l.vin = c.vin
      where m.amc_contract_id = any($1::bigint[]) and m.status = 'pending'`,
     [contractIds],
@@ -71,12 +75,16 @@ async function dueSummaryByContract(contractIds: string[]): Promise<Map<string, 
 
   const summaries = new Map<string, AmcLeadMilestoneSummary>();
   for (const row of rows) {
+    const reading = mergeAmcMileage(
+      row.n_mileage === null ? null : Number(row.n_mileage), row.n_report_date,
+      row.manual_mileage === null ? null : Number(row.manual_mileage), row.manual_mileage_date,
+    );
     const due = amcMilestoneDueDate({
       purchaseDate: row.purchase_date,
       expiryDate: row.expiry_date,
       milestoneKm: Number(row.milestone_km),
-      currentMileage: row.n_mileage === null ? null : Number(row.n_mileage),
-      currentMileageDate: row.n_report_date,
+      currentMileage: reading?.mileage ?? null,
+      currentMileageDate: reading?.date ?? null,
     });
     const existing = summaries.get(row.amc_contract_id) ?? { overdueCount: 0, upcomingCount: 0, pastExpiryCount: 0, noDataCount: 0, nearestDueDate: null };
     if (due.dueDate === null) {
@@ -212,7 +220,23 @@ export async function loadAmcLeadPage(options: {
 
 export type AmcMilestoneDetail = { km: number; status: "pending" | "completed"; reconciledAt: string | null; dueDate: string | null; isOverdueByUsage: boolean; pastExpiry: boolean };
 
-export type AmcLeadDetail = Omit<AmcLeadListRow, keyof AmcLeadMilestoneSummary> & { milestones: AmcMilestoneDetail[]; currentMileage: number | null; currentMileageDate: string | null; amountPaid: number | null; amountUtilized: number | null };
+export type AmcLeadDetail = Omit<AmcLeadListRow, keyof AmcLeadMilestoneSummary> & {
+  milestones: AmcMilestoneDetail[];
+  /** The merged figure (DMS vs manual correction, most-recent-date wins —
+   * see mergeAmcMileage) actually driving the due-date projection above. */
+  currentMileage: number | null;
+  currentMileageDate: string | null;
+  currentMileageSource: AmcMileageSource | null;
+  amountPaid: number | null;
+  amountUtilized: number | null;
+  /** The manual correction's own raw fields (not the merged figure) — for
+   * the correction form's defaults and the "last corrected by" caption. */
+  manualMileage: number | null;
+  manualMileageDate: string | null;
+  manualMileageNote: string | null;
+  manualMileageRecordedBy: string | null;
+  manualMileageRecordedAt: string | null;
+};
 
 export type AmcLeadActivityItem = {
   id: string;
@@ -233,7 +257,9 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
       `select c.id as contract_id, c.amc_sale_id, c.vin, c.dealer_code, c.dealer_name, c.customer_name, c.model,
               c.purchase_date::text, c.expiry_date::text, c.amount_paid, c.amount_utilized,
               l.contact_number, l.n_mileage, l.n_report_date::text,
-              w.status, w.next_follow_up_date::text, w.attempt_count, w.assigned_to
+              w.status, w.next_follow_up_date::text, w.attempt_count, w.assigned_to,
+              w.manual_mileage, w.manual_mileage_date::text, w.manual_mileage_note,
+              w.manual_mileage_recorded_by, w.manual_mileage_recorded_at
        from amc_contracts c
        join amc_lead_workflow w on w.amc_contract_id = c.id
        left join ce_leads l on l.vin = c.vin
@@ -249,8 +275,11 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
   const row = leadResult.rows[0];
   if (!row) return null;
 
-  const currentMileage = row.n_mileage === null ? null : Number(row.n_mileage);
-  const currentMileageDate: string | null = row.n_report_date;
+  const manualMileage = row.manual_mileage === null ? null : Number(row.manual_mileage);
+  const manualMileageDate: string | null = row.manual_mileage_date;
+  const reading = mergeAmcMileage(row.n_mileage === null ? null : Number(row.n_mileage), row.n_report_date, manualMileage, manualMileageDate);
+  const currentMileage = reading?.mileage ?? null;
+  const currentMileageDate = reading?.date ?? null;
   const milestones: AmcMilestoneDetail[] = milestoneResult.rows.map((m) => {
     const km = Number(m.milestone_km);
     const reconciledAt = m.reconciled_at ? new Date(m.reconciled_at).toISOString() : null;
@@ -279,6 +308,12 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
       amountUtilized: row.amount_utilized === null ? null : Number(row.amount_utilized),
       currentMileage,
       currentMileageDate,
+      currentMileageSource: reading?.source ?? null,
+      manualMileage,
+      manualMileageDate,
+      manualMileageNote: row.manual_mileage_note,
+      manualMileageRecordedBy: row.manual_mileage_recorded_by,
+      manualMileageRecordedAt: row.manual_mileage_recorded_at ? new Date(row.manual_mileage_recorded_at).toISOString() : null,
       milestones,
     },
     activity: activityResult.rows.map((item) => ({
@@ -297,7 +332,12 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
 }
 
 /** Mirrors updateConquestLead exactly (same deriveCeCallUpdate state
- * machine), against the AMC tables instead. */
+ * machine), against the AMC tables instead. requireDealerCode is the
+ * branch-role equivalent of requireAssignedTo (2026-12-10, at the user's
+ * request — branches can now log calls on their own leads too): a branch
+ * account has no "assigned_to" of its own, so it's restricted to its own
+ * dealer's contracts instead, checked here inside the same locked
+ * transaction rather than trusting the page's own notFound() gate. */
 export async function updateAmcLead(input: {
   contractId: string;
   callStatus: string;
@@ -306,18 +346,22 @@ export async function updateAmcLead(input: {
   note: string;
   username: string;
   requireAssignedTo?: string;
+  requireDealerCode?: string;
 }) {
   if (!input.note.trim()) throw new Error("What the customer said is required.");
   if (input.note.length > 2_000) throw new Error("Keep the customer response to 2,000 characters or fewer.");
   const client = await pool.connect();
   try {
     await client.query("begin");
-    const current = await client.query<{ status: CeStatus; attempt_count: number; assigned_to: string | null }>(
-      `select w.status, w.attempt_count, w.assigned_to from amc_lead_workflow w where w.amc_contract_id = $1 for update`,
+    const current = await client.query<{ status: CeStatus; attempt_count: number; assigned_to: string | null; dealer_code: string }>(
+      `select w.status, w.attempt_count, w.assigned_to, c.dealer_code
+       from amc_lead_workflow w join amc_contracts c on c.id = w.amc_contract_id
+       where w.amc_contract_id = $1 for update of w`,
       [input.contractId],
     );
     if (!current.rows[0]) throw new Error("Lead not found.");
     if (input.requireAssignedTo && current.rows[0].assigned_to !== input.requireAssignedTo) throw new Error("This lead isn't assigned to you.");
+    if (input.requireDealerCode && current.rows[0].dealer_code !== input.requireDealerCode) throw new Error("This lead isn't at your dealership.");
     const next = deriveCeCallUpdate({
       currentAttemptCount: Number(current.rows[0].attempt_count),
       callStatus: input.callStatus,
@@ -335,6 +379,50 @@ export async function updateAmcLead(input: {
        (amc_contract_id, previous_status, status, next_follow_up_date, note, attempt_number, call_status, outcome, author)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [input.contractId, current.rows[0].status, next.status, next.nextFollowUpDate, input.note.trim(), next.attemptCount, next.callStatus, next.outcome, input.username],
+    );
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** The manual "serviced elsewhere" mileage correction (2026-12-10, at the
+ * user's request) — a single overwritable latest value (confirmed with the
+ * user, not an append-only log like amc_lead_activity), its own save
+ * action independent of logging a call (also confirmed). Same dealer-scope
+ * guard as updateAmcLead's requireDealerCode, checked inside the write
+ * path itself. The written value only ever changes what mergeAmcMileage
+ * computes on the next read — there's nothing to recompute/cascade here. */
+export async function recordAmcManualMileage(input: {
+  contractId: string;
+  mileage: number;
+  serviceDate: string;
+  note: string | null;
+  username: string;
+  requireAssignedTo?: string;
+  requireDealerCode?: string;
+}) {
+  if (!Number.isFinite(input.mileage) || input.mileage < 0) throw new Error("Enter a valid mileage.");
+  if (input.note && input.note.length > 500) throw new Error("Keep the note to 500 characters or fewer.");
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const current = await client.query<{ assigned_to: string | null; dealer_code: string }>(
+      `select w.assigned_to, c.dealer_code
+       from amc_lead_workflow w join amc_contracts c on c.id = w.amc_contract_id
+       where w.amc_contract_id = $1 for update of w`,
+      [input.contractId],
+    );
+    if (!current.rows[0]) throw new Error("Lead not found.");
+    if (input.requireAssignedTo && current.rows[0].assigned_to !== input.requireAssignedTo) throw new Error("This lead isn't assigned to you.");
+    if (input.requireDealerCode && current.rows[0].dealer_code !== input.requireDealerCode) throw new Error("This lead isn't at your dealership.");
+    await client.query(
+      `update amc_lead_workflow set manual_mileage = $2, manual_mileage_date = $3, manual_mileage_note = $4,
+       manual_mileage_recorded_by = $5, manual_mileage_recorded_at = now() where amc_contract_id = $1`,
+      [input.contractId, input.mileage, input.serviceDate, input.note?.trim() || null, input.username],
     );
     await client.query("commit");
   } catch (error) {

@@ -2132,6 +2132,20 @@ create table if not exists amc_lead_workflow (
 create index if not exists amc_lead_workflow_followup_idx on amc_lead_workflow (next_follow_up_date) where next_follow_up_date is not null;
 create index if not exists amc_lead_workflow_assigned_idx on amc_lead_workflow (assigned_to);
 
+-- Manual "serviced elsewhere" mileage correction (2026-12-10, at the
+-- user's request) — lets CE or a branch record a vehicle's actual
+-- last-serviced km/date when that service happened at another dealer and
+-- so never reached ce_leads, which otherwise drives the whole PM due-date
+-- projection off stale/incomplete data. A single overwritable latest
+-- value (confirmed with the user, not an append-only log like
+-- amc_lead_activity) — merged against the ce_leads-derived figure by
+-- "most recent date wins", see src/lib/amc/store.ts's mergeAmcMileage.
+alter table amc_lead_workflow add column if not exists manual_mileage numeric;
+alter table amc_lead_workflow add column if not exists manual_mileage_date date;
+alter table amc_lead_workflow add column if not exists manual_mileage_note text;
+alter table amc_lead_workflow add column if not exists manual_mileage_recorded_by text references admins(username);
+alter table amc_lead_workflow add column if not exists manual_mileage_recorded_at timestamptz;
+
 create table if not exists amc_lead_activity (
   id bigint generated always as identity primary key,
   amc_contract_id bigint not null references amc_contracts(id),

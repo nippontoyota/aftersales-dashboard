@@ -5,13 +5,13 @@ import { revalidatePath } from "next/cache";
 import { getCurrentAdmin } from "@/lib/auth";
 import { listCeAgents } from "@/lib/admin-store";
 import { indiaDate, isValidIsoDate, validateCeCallDetails } from "@/lib/ce/rules";
-import { assignAmcLeadsEvenly, updateAmcLead } from "@/lib/amc/store";
+import { assignAmcLeadsEvenly, recordAmcManualMileage, updateAmcLead } from "@/lib/amc/store";
 
 export type AmcUpdateState = { error: string | null; success: boolean };
 
 export async function updateAmcLeadAction(contractId: string, _state: AmcUpdateState, formData: FormData): Promise<AmcUpdateState> {
   const admin = await getCurrentAdmin();
-  if (!admin || (admin.role !== "ce_head" && admin.role !== "ce_agent")) return { error: "Only a CE account can update leads.", success: false };
+  if (!admin || (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "branch")) return { error: "Only a CE account or branch account can update leads.", success: false };
   const callStatus = String(formData.get("callStatus") ?? "");
   const outcome = String(formData.get("outcome") ?? "");
   const note = String(formData.get("note") ?? "").trim();
@@ -26,6 +26,7 @@ export async function updateAmcLeadAction(contractId: string, _state: AmcUpdateS
     await updateAmcLead({
       contractId, callStatus, outcome, nextFollowUpDate: followUpDate, note, username: admin.username,
       requireAssignedTo: admin.role === "ce_agent" ? admin.username : undefined,
+      requireDealerCode: admin.role === "branch" ? admin.branch : undefined,
     });
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Could not update this lead.", success: false };
@@ -50,4 +51,39 @@ export async function assignAmcLeadsEvenlyAction(formData: FormData) {
   const { assignedCount } = await assignAmcLeadsEvenly({ contractIds: ids, agents });
   revalidatePath("/ce/amc");
   redirect(`${returnTo}${returnTo.includes("?") ? "&" : "?"}assigned=${assignedCount}`);
+}
+
+export type AmcManualMileageState = { error: string | null; success: boolean };
+
+/** The manual "serviced elsewhere" mileage correction's save action
+ * (2026-12-10, at the user's request) — its own form/button, independent
+ * of logging a call (confirmed with the user), same role gate and
+ * dealer-scope guard as updateAmcLeadAction. */
+export async function recordAmcManualMileageAction(contractId: string, _state: AmcManualMileageState, formData: FormData): Promise<AmcManualMileageState> {
+  const admin = await getCurrentAdmin();
+  if (!admin || (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "branch")) return { error: "Only a CE account or branch account can record this.", success: false };
+
+  const mileageRaw = String(formData.get("mileage") ?? "").trim();
+  const mileage = Number(mileageRaw);
+  if (!mileageRaw || !Number.isFinite(mileage) || mileage < 0) return { error: "Enter a valid mileage.", success: false };
+
+  const serviceDate = String(formData.get("serviceDate") ?? "").trim();
+  if (!isValidIsoDate(serviceDate)) return { error: "Choose a valid service date.", success: false };
+  if (serviceDate > indiaDate()) return { error: "Service date can't be in the future.", success: false };
+
+  const note = String(formData.get("note") ?? "").trim();
+  if (note.length > 500) return { error: "Keep the note to 500 characters or fewer.", success: false };
+
+  try {
+    await recordAmcManualMileage({
+      contractId, mileage, serviceDate, note: note || null, username: admin.username,
+      requireAssignedTo: admin.role === "ce_agent" ? admin.username : undefined,
+      requireDealerCode: admin.role === "branch" ? admin.branch : undefined,
+    });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not save this correction.", success: false };
+  }
+  revalidatePath("/ce/amc");
+  revalidatePath(`/ce/amc/${encodeURIComponent(contractId)}`);
+  return { error: null, success: true };
 }

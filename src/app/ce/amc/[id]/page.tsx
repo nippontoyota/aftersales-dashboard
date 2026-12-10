@@ -10,6 +10,7 @@ import { loadReportHolidaySet } from "@/lib/report-holidays/store";
 import { CeShell } from "../../ce-shell";
 import { ContactLink } from "../../contact-link";
 import { UpdateForm } from "./update-form";
+import { ManualMileageForm } from "./manual-mileage-form";
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return <div><dt className="text-[10px] font-semibold uppercase tracking-wide text-fg-faint">{label}</dt><dd className="mt-1 text-sm text-fg">{value || "—"}</dd></div>;
@@ -65,7 +66,14 @@ function LeadDetailBody({ lead, activity, canEdit, showAssignee, holidays, backH
               <Field label="Expiry date" value={formatCeDate(lead.expiryDate)} />
               <Field label="Amount paid" value={lead.amountPaid !== null ? `₹${lead.amountPaid.toLocaleString("en-IN")}` : "—"} />
               <Field label="Amount utilized" value={lead.amountUtilized !== null ? `₹${lead.amountUtilized.toLocaleString("en-IN")}` : "—"} />
-              <Field label="Latest known mileage" value={lead.currentMileage !== null ? `${lead.currentMileage.toLocaleString("en-IN")} km${lead.currentMileageDate ? ` (as of ${formatCeDate(lead.currentMileageDate)})` : ""}` : "No service history on file"} />
+              <Field
+                label="Latest known mileage"
+                value={
+                  lead.currentMileage !== null
+                    ? `${lead.currentMileage.toLocaleString("en-IN")} km${lead.currentMileageDate ? ` (as of ${formatCeDate(lead.currentMileageDate)}${lead.currentMileageSource === "manual" ? " — reported by branch/CE" : ""})` : ""}`
+                    : "No service history on file"
+                }
+              />
             </dl>
           </section>
 
@@ -103,7 +111,19 @@ function LeadDetailBody({ lead, activity, canEdit, showAssignee, holidays, backH
         <aside className="space-y-4">
           <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
             <h2 className="text-sm font-semibold text-fg">CE workflow</h2>
-            {canEdit ? <UpdateForm key={lead.nextFollowUpDate ?? lead.status} contractId={lead.contractId} attemptCount={lead.attemptCount} holidays={holidays} /> : <p className="mt-3 rounded-md bg-surface-2 p-3 text-xs text-fg-subtle">Read-only here — the Customer Engagement team owns this workflow.</p>}
+            {canEdit ? (
+              <>
+                <UpdateForm key={lead.nextFollowUpDate ?? lead.status} contractId={lead.contractId} attemptCount={lead.attemptCount} holidays={holidays} />
+                <ManualMileageForm
+                  contractId={lead.contractId}
+                  manualMileage={lead.manualMileage}
+                  manualMileageDate={lead.manualMileageDate}
+                  manualMileageNote={lead.manualMileageNote}
+                  manualMileageRecordedBy={lead.manualMileageRecordedBy}
+                  manualMileageRecordedAt={lead.manualMileageRecordedAt}
+                />
+              </>
+            ) : <p className="mt-3 rounded-md bg-surface-2 p-3 text-xs text-fg-subtle">Read-only here — the Customer Engagement team owns this workflow.</p>}
           </section>
           <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
             <h2 className="text-sm font-semibold text-fg">Activity</h2>
@@ -136,7 +156,7 @@ export default async function CeAmcLeadPage({ params, searchParams }: { params: 
   if (admin.role === "ce_agent" && lead.assignedTo !== admin.username) notFound();
   if (admin.role === "branch" && lead.dealerCode !== admin.branch) notFound();
 
-  const canEdit = admin.role === "ce_head" || admin.role === "ce_agent";
+  const canEdit = admin.role === "ce_head" || admin.role === "ce_agent" || admin.role === "branch";
   const holidays = canEdit ? [...(await loadReportHolidaySet())] : [];
   const { from } = await searchParams;
 
@@ -156,7 +176,7 @@ export default async function CeAmcLeadPage({ params, searchParams }: { params: 
         dashboardLabel={nav.dashboardLabel}
         identity={adminIdentityLabel(admin)}
       >
-        <LeadDetailBody lead={lead} activity={activity} canEdit={false} showAssignee={false} holidays={holidays} backHref={backHref} backLabel="AMC Reminders" />
+        <LeadDetailBody lead={lead} activity={activity} canEdit={canEdit} showAssignee={false} holidays={holidays} backHref={backHref} backLabel="AMC Reminders" />
       </AppShell>
     );
   }
