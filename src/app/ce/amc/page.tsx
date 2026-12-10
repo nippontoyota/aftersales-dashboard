@@ -8,6 +8,7 @@ import { FilterBar, MultiSelectFilter } from "../filter-bar";
 import { ContactLink } from "../contact-link";
 import { SelectAllCheckbox } from "../select-all-checkbox";
 import { assignAmcLeadsEvenlyAction } from "./actions";
+import { AmcBulkUpdateForm } from "./bulk-update-form";
 
 // "MRS follow-up already scheduled" never applies here — same reasoning as
 // Conquest's own status list (an AMC lead was never on an MRS list).
@@ -29,6 +30,19 @@ function href(params: Record<string, string | string[] | undefined>) {
     else if (value) search.set(key, value);
   }
   return `/ce/amc${search.size ? `?${search}` : ""}`;
+}
+
+function searchString(params: Record<string, string | string[] | undefined>) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (Array.isArray(value)) value.forEach((item) => search.append(key, item));
+    else if (value) search.set(key, value);
+  }
+  return search.size ? `?${search}` : "";
+}
+
+function DownloadIcon() {
+  return <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-3.5 w-3.5" aria-hidden="true"><path d="M8 2v8m0 0 3-3m-3 3-3-3M2.5 11.5V13a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
 /** Wraps the lead rows in the "Assign evenly" bulk-assign form for a CE
@@ -57,6 +71,7 @@ export default async function CeAmcPage({ searchParams }: { searchParams: Promis
   if (!admin) redirect("/login");
   if (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "hq") redirect("/");
   const canAssign = admin.role === "ce_head";
+  const canEditCalls = admin.role === "ce_head" || admin.role === "ce_agent";
   const showAssignedTo = admin.role === "ce_head" || admin.role === "hq";
   const assignedTo = admin.role === "ce_agent" ? admin.username : undefined;
 
@@ -113,7 +128,15 @@ export default async function CeAmcPage({ searchParams }: { searchParams: Promis
 
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="text-xs text-fg-faint">{data.total.toLocaleString("en-IN")} lead{data.total === 1 ? "" : "s"}</div>
-          {canAssign ? null : null}
+          <div className="flex items-center gap-2">
+            {canEditCalls ? <AmcBulkUpdateForm /> : null}
+            <a
+              href={`/api/ce/amc-export${searchString(shared)}`}
+              className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border border-border-strong px-3 text-xs font-medium text-fg-muted hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <DownloadIcon /> Download Excel
+            </a>
+          </div>
         </div>
 
         {Number.isFinite(assignedCount) ? (

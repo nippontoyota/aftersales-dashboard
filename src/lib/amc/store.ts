@@ -358,6 +358,75 @@ export async function assignAmcLeadsEvenly(input: { contractIds: string[]; agent
   return { assignedCount: assignments.length };
 }
 
+export type AmcBulkLeadLookup = {
+  contractId: string;
+  amcSaleId: string;
+  customerName: string | null;
+  status: CeStatus;
+  attemptCount: number;
+  latestOutcome: string | null;
+  /** IST calendar date (YYYY-MM-DD) the workflow row was last touched —
+   * just what the bulk-upload duplicate-warning heuristic needs, mirrors
+   * CeConquestBulkLeadLookup. */
+  updatedDateIst: string;
+  assignedTo: string | null;
+};
+
+/** One batched lookup for the whole sheet instead of one query per row —
+ * mirrors loadConquestLeadsForBulkUpdate, keyed by AMC Sale ID (unique,
+ * human-readable, and already the reupload's own join key — see
+ * src/lib/amc/bulk-update.ts) rather than the numeric contract id. */
+export async function loadAmcLeadsForBulkUpdate(amcSaleIds: string[]): Promise<Map<string, AmcBulkLeadLookup>> {
+  if (amcSaleIds.length === 0) return new Map();
+  const { rows } = await pool.query<{
+    contract_id: string;
+    amc_sale_id: string;
+    customer_name: string | null;
+    status: CeStatus;
+    attempt_count: number;
+    latest_outcome: string | null;
+    updated_date_ist: string;
+    assigned_to: string | null;
+  }>(
+    `select c.id as contract_id, c.amc_sale_id, c.customer_name,
+            w.status, w.attempt_count, w.latest_outcome, w.assigned_to,
+            (w.updated_at at time zone 'Asia/Kolkata')::date::text as updated_date_ist
+     from amc_contracts c join amc_lead_workflow w on w.amc_contract_id = c.id
+     where c.amc_sale_id = any($1::text[])`,
+    [amcSaleIds],
+  );
+  const map = new Map<string, AmcBulkLeadLookup>();
+  for (const row of rows) {
+    map.set(row.amc_sale_id, {
+      contractId: String(row.contract_id),
+      amcSaleId: row.amc_sale_id,
+      customerName: row.customer_name,
+      status: row.status,
+      attemptCount: Number(row.attempt_count),
+      latestOutcome: row.latest_outcome,
+      updatedDateIst: row.updated_date_ist,
+      assignedTo: row.assigned_to,
+    });
+  }
+  return map;
+}
+
+/** Mirrors logCeConquestBulkApplyResults — same shape, amc_sale_id in
+ * place of lead_id. */
+export async function logCeAmcBulkApplyResults(results: { rowNumber: number; amcSaleId: string; success: boolean; message: string }[], username: string, fileName?: string): Promise<void> {
+  if (results.length === 0) return;
+  const values: unknown[] = [];
+  const tuples = results.map((r, i) => {
+    const base = i * 6;
+    values.push(username, fileName ?? null, r.rowNumber, r.amcSaleId, r.success, r.message);
+    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`;
+  });
+  await pool.query(
+    `insert into ce_amc_bulk_apply_log (uploaded_by, file_name, row_number, amc_sale_id, success, message) values ${tuples.join(", ")}`,
+    values,
+  );
+}
+
 export type AmcDealerReminderRow = {
   contractId: string;
   amcSaleId: string;

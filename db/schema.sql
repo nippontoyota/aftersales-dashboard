@@ -2146,3 +2146,20 @@ create table if not exists amc_lead_activity (
   created_at timestamptz not null default now()
 );
 create index if not exists amc_lead_activity_contract_idx on amc_lead_activity (amc_contract_id, created_at desc, id desc);
+
+-- AMC's own "download, call offline, reupload" bulk-apply log (2026-12-10,
+-- at the user's request) — same shape and purpose as
+-- ce_conquest_bulk_apply_log, amc_sale_id (unique, human-readable, and
+-- already the reupload's own join key — see src/lib/amc/bulk-update.ts) in
+-- place of lead_id/vin.
+create table if not exists ce_amc_bulk_apply_log (
+  id          bigserial    primary key,
+  uploaded_by text         not null references admins(username),
+  file_name   text,
+  row_number  integer      not null,
+  amc_sale_id text         not null,
+  success     boolean      not null,
+  message     text         not null,
+  created_at  timestamptz  not null default now()
+);
+create index if not exists ce_amc_bulk_apply_log_run_idx on ce_amc_bulk_apply_log (uploaded_by, created_at desc);
