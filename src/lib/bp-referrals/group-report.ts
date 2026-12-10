@@ -50,8 +50,9 @@ export function inclusiveDateRange(from: string, to: string): DateRange {
  * this could — and did — silently pull a completely unrelated vehicle's
  * invoice from a different branch that happened to reuse the same RO
  * string). Unmatched referrals (no ro_matched_at) simply get null
- * financials — this is also how "converted" is defined
- * below, so a converted-only sum just means "only rows with financials". */
+ * financials — a referral that's "converted" only on a still-pending RO
+ * (see GroupReportRow.converted below) has null financials too, same as one
+ * with no RO at all, since there's no real DMS row to join yet. */
 export type GroupReportRow = {
   id: number;
   region: RegionName | null;
@@ -65,13 +66,15 @@ export type GroupReportRow = {
   vehicleModel: string | null;
   roNo: string | null;
   estimateAmount: number | null;
-  /** True once the referral's RO is confirmed against a real DMS job
-   * (ro_matched_at set) — the group report's definition of "Converted".
-   * The reference Excel sheet BP HO shared tracked "Converted" as a
-   * separate manual judgment call that didn't line up with either incentive
-   * tier's count; this definition was confirmed with the user 2026-11-09 as
-   * the sensible mechanical equivalent, since the old sheet's exact numbers
-   * don't need to be reproduced. */
+  /** True once the referral has an RO number on file at all — pending or
+   * confirmed against a real DMS job — the group report's definition of
+   * "Converted". Originally ro_matched_at alone (confirmed with the user
+   * 2026-11-09, as the sensible mechanical equivalent of the old reference
+   * sheet's separate manual "Converted" judgment call); widened 2026-12-10
+   * to match the Payout Ledger's own ₹200-eligibility change — the employee
+   * is owed the money, and this report should show the referral as
+   * converted, the moment the BPM enters an RO number, not only once our own
+   * SSRV089-BP upload confirms it. */
   converted: boolean;
   incentive1: number;
   incentive2: number;
@@ -187,9 +190,9 @@ export async function loadGroupReportRows(range: DateRange, branches?: string[])
     vehicleModel: r.vehicle_model ?? r.dms_vehicle_model,
     roNo: r.matched_ro_no ?? r.pending_ro_no,
     estimateAmount: toAmount(r.estimate_amount),
-    converted: r.ro_matched_at !== null,
+    converted: r.ro_matched_at !== null || r.pending_ro_no !== null,
     incentive1: r.validated_at !== null ? 50 : 0,
-    incentive2: r.ro_matched_at !== null ? 200 : 0,
+    incentive2: r.ro_matched_at !== null || r.pending_ro_no !== null ? 200 : 0,
     invoicedAmount: toAmount(r.total_sale),
     partsRevenue: sumOrNull(toAmount(r.part_sale), toAmount(r.pnt_mat_sale)),
     partsCost: sumOrNull(toAmount(r.part_cost), toAmount(r.pnt_mat_cost)),

@@ -774,8 +774,12 @@ export type PayoutLedgerRow = {
 const VALIDATED_PAYOUT = 50;
 const COMPLETED_PAYOUT = 200;
 
-/** ₹50 per validated (genuine + interested) referral, another ₹200 once
- * its RO is matched (see ro-matcher.ts) — grouped per referring employee,
+/** ₹50 per validated (genuine + interested) referral, another ₹200 the
+ * moment the BPM enters an RO number at all — pending or confirmed (2026-12-
+ * 10, at the user's request: the employee shouldn't have to wait for the RO
+ * to close and show up in our own SSRV089-BP upload before they're owed the
+ * money; a mistyped/never-confirmed RO is a risk the BPM is taking, not the
+ * employee's problem). Grouped per referring employee,
  * for BP HO to action payment manually (see the CSV export route and
  * markPayoutPaid below). Only employees with an outstanding balance appear
  * — once a payout record covers what they earned, they drop off this list
@@ -811,7 +815,7 @@ export async function loadPayoutLedger(branches?: string[]): Promise<PayoutLedge
     `with earned as (
        select referring_employee_id, referring_employee_name, referring_employee_branch,
               count(*) filter (where validated_at is not null) as validated_count,
-              count(*) filter (where ro_matched_at is not null) as completed_count
+              count(*) filter (where pending_ro_no is not null or ro_matched_at is not null) as completed_count
        from bp_referrals
        where validated_at is not null
          and ($1::text[] is null or assigned_branch = any($1::text[]))
@@ -863,6 +867,12 @@ export type PayoutDetailCandidate = {
   validatedAt: Date | string | null;
   matchedRoNo: string | null;
   roMatchedAt: Date | string | null;
+  /** RO number entered but not yet confirmed against an upload, and when —
+   * the ₹200 fires on this alone too now (2026-12-10), so the Payout ledger
+   * Detail sheet needs it to show the "Completed" line even before
+   * roMatchedAt is ever set. */
+  pendingRoNo: string | null;
+  pendingRoEnteredAt: Date | string | null;
   estimateAmount: number | null;
   /** The matched RO's real invoiced value ("Total Sale" off the DMS's own
    * Cost & Sales - BP upload), same join group-report.ts's
@@ -876,7 +886,9 @@ export type PayoutDetailCandidate = {
  * the Payout ledger Excel export's Detail sheet reads straight off this (see
  * payout-ledger-xlsx.ts), so BP HO/HR has the actual car/RO trail behind
  * every ₹50/₹200 line instead of just a count. Every referral that ever
- * earned either component is returned (unfiltered by branch/month/ledger
+ * earned either component — the ₹200 on pending_ro_no alone, same definition
+ * as loadPayoutLedger above, not only once ro_matched_at confirms it — is
+ * returned (unfiltered by branch/month/ledger
  * membership here — the caller slices by month and by which employees are
  * still on the current ledger, same as loadPayoutLedger itself). There's no
  * customer-name column on bp_referrals (only customer_phone), so that's the
@@ -901,13 +913,16 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     validated_at: Date | string | null;
     matched_ro_no: string | null;
     ro_matched_at: Date | string | null;
+    pending_ro_no: string | null;
+    pending_ro_entered_at: Date | string | null;
     estimate_amount: string | null;
     total_sale: string | null;
   }>(
     `select r.referring_employee_id, r.referring_employee_name, r.referring_employee_branch,
             r.id, r.vehicle_reg_no, r.vehicle_model, cl.vehicle_model as dms_vehicle_model,
             r.customer_phone, r.submitted_at,
-            r.validated_at, r.matched_ro_no, r.ro_matched_at, r.estimate_amount, dms.total_sale
+            r.validated_at, r.matched_ro_no, r.ro_matched_at, r.pending_ro_no, r.pending_ro_entered_at,
+            r.estimate_amount, dms.total_sale
      from bp_referrals r
      left join lateral (
        select row_data->>'Total Sale' as total_sale, row_data->>'VinNo' as vin_no
@@ -920,7 +935,7 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
        limit 1
      ) dms on true
      left join ce_leads cl on cl.vin = upper(trim(dms.vin_no))
-     where (r.validated_at is not null or r.ro_matched_at is not null)
+     where (r.validated_at is not null or r.pending_ro_no is not null or r.ro_matched_at is not null)
        and ($1::text[] is null or r.assigned_branch = any($1::text[]))
      order by r.referring_employee_name nulls last, r.submitted_at`,
     [branches ?? null],
@@ -943,6 +958,8 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     validatedAt: r.validated_at,
     matchedRoNo: r.matched_ro_no,
     roMatchedAt: r.ro_matched_at,
+    pendingRoNo: r.pending_ro_no,
+    pendingRoEnteredAt: r.pending_ro_entered_at,
     estimateAmount: toAmount(r.estimate_amount),
     invoicedAmount: toAmount(r.total_sale),
   }));

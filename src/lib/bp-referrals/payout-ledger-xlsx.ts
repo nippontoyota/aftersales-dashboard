@@ -55,11 +55,21 @@ type DetailLine = {
  * component(s) that actually happened in that window, so the row's own
  * Amount still foots to the Summary sheet. A referral with neither
  * component in range is left out entirely. */
+/** The ₹200 "Completed" component's own trigger date — the RO match date
+ * once confirmed, otherwise the date the (still-pending) RO number was
+ * entered at all (2026-12-10, at the user's request: the employee is owed
+ * the ₹200 the moment the BPM enters an RO number, not only once it's
+ * confirmed against an upload). */
+function completedDateFor(c: PayoutDetailCandidate): Date | string | null {
+  return c.roMatchedAt ?? c.pendingRoEnteredAt;
+}
+
 function buildDetailLines(candidates: PayoutDetailCandidate[], range: MonthRange | null): DetailLine[] {
   const lines: DetailLine[] = [];
   for (const c of candidates) {
     const includeValidated = !!c.validatedAt && inRange(c.validatedAt, range);
-    const includeCompleted = !!c.roMatchedAt && inRange(c.roMatchedAt, range);
+    const completedDate = completedDateFor(c);
+    const includeCompleted = !!completedDate && inRange(completedDate, range);
     if (!includeValidated && !includeCompleted) continue;
 
     const component =
@@ -74,8 +84,8 @@ function buildDetailLines(candidates: PayoutDetailCandidate[], range: MonthRange
       submittedAt: c.submittedAt,
       component,
       validatedDate: includeValidated ? c.validatedAt : null,
-      completedDate: includeCompleted ? c.roMatchedAt : null,
-      roNo: includeCompleted ? c.matchedRoNo : null,
+      completedDate: includeCompleted ? completedDate : null,
+      roNo: includeCompleted ? (c.matchedRoNo ?? c.pendingRoNo) : null,
       amount: (includeValidated ? VALIDATED_PAYOUT : 0) + (includeCompleted ? COMPLETED_PAYOUT : 0),
       estimateAmount: c.estimateAmount,
       invoicedAmount: c.invoicedAmount,
@@ -166,7 +176,7 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
   const detailSheet = workbook.addWorksheet("Detail");
   const detailHeaders = [
     "Employee Name", "Branch", "Referral ID", "Vehicle Reg No", "Vehicle Model", "Customer Phone",
-    "Submitted Date", "Component", "Validated Date", "Completed Date", "Matched RO No",
+    "Submitted Date", "Component", "Validated Date", "Completed Date", "RO No",
     "Estimate Amount (₹)", "Invoiced Amount (₹)", "Amount (₹)",
   ];
   detailSheet.columns = [22, 14, 11, 14, 16, 14, 13, 18, 13, 13, 15, 16, 16, 12].map((width) => ({ width }));

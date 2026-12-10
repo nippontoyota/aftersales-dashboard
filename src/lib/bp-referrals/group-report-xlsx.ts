@@ -60,7 +60,8 @@ export type GroupReportParams = { from: string; to: string; branches?: string[] 
  *
  * "Dept.Contribution" is still left out — nothing in this app captures the
  * referring employee's own department yet (the user is handling that
- * capture separately). "Converted" = ro_matched_at set (see group-report.ts).
+ * capture separately). "Converted" = an RO number on file, pending or
+ * matched (see GroupReportRow.converted in group-report.ts).
  * Pulled out of the API route so it can be exercised directly (no auth/HTTP
  * context needed) and shared with any other caller.
  */
