@@ -26,12 +26,17 @@ export function VpBayUtilizationSection({
   profit,
   unitEconomics,
   branchUtilization,
+  scrapRevenueMtd,
+  usedOilRevenueMtd,
 }: {
   utilization: VpUtilization;
   profit: ProfitBreakdown;
   unitEconomics: UnitEconomics;
   branchUtilization: VpBranchUtilRow[];
+  scrapRevenueMtd: number | null;
+  usedOilRevenueMtd: number | null;
 }) {
+  const scrapAndUsedOilMtd = scrapRevenueMtd !== null || usedOilRevenueMtd !== null ? (scrapRevenueMtd ?? 0) + (usedOilRevenueMtd ?? 0) : null;
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -57,12 +62,22 @@ export function VpBayUtilizationSection({
       <section>
         <h2 className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-fg-subtle">Profit Breakdown — MTD</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <ProfitTile
+            label="Gross Profit · MTD"
+            value={profit.grossProfitMtd}
+            sub="Parts + Labour Profit + TGLOSS Margin + 100% Scrap & Used Oil"
+            strong
+          />
           <ProfitTile label="Total Parts Profit" value={profit.partsProfitMtd} sub="20% of GUS + BPU Parts + External Sales" />
           <ProfitTile label="Total Labour Profit" value={profit.labourProfitMtd} sub="100% of GUS + BPU Labour" />
-          <ProfitTile label="TGLOSS Margin" value={profit.tglossMarginMtd} sub="38% of TGLOSS Revenue" />
+          <ProfitTile
+            label="Scrap & Used Oil Revenue"
+            value={scrapAndUsedOilMtd}
+            sub={`Scrap: ${formatCompactCurrency(scrapRevenueMtd)} · Used Oil: ${formatCompactCurrency(usedOilRevenueMtd)}`}
+          />
           <ProfitTile label="GS Gross Profit / RO" value={profit.gsGrossProfitPerRo} sub="GS Labour + 20% GS Parts ÷ GUS ROs" />
           <ProfitTile label="BP Gross Profit / RO" value={profit.bpGrossProfitPerRo} sub="BP Labour + 20% BP Parts ÷ BPU ROs" />
-          <ProfitTile label="Gross Profit / RO" value={profit.blendedGrossProfitPerRo} sub="Gross Profit ÷ total ROs, both channels" strong />
+          <ProfitTile label="Gross Profit / RO" value={profit.blendedGrossProfitPerRo} sub="Gross Profit ÷ total ROs, both channels" />
         </div>
       </section>
 

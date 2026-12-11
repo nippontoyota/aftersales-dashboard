@@ -97,6 +97,8 @@ async function BayUtilizationPage({
           profit={data.group.profit}
           unitEconomics={data.group.unitEconomics}
           branchUtilization={data.branchUtilization}
+          scrapRevenueMtd={data.group.hero.scrapRevenueMtd}
+          usedOilRevenueMtd={data.group.hero.usedOilRevenueMtd}
         />
       </div>
 
