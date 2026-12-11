@@ -922,7 +922,7 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
             r.id, r.vehicle_reg_no, r.vehicle_model, cl.vehicle_model as dms_vehicle_model,
             r.customer_phone, r.submitted_at,
             r.validated_at, r.matched_ro_no, r.ro_matched_at, r.pending_ro_no, r.pending_ro_entered_at,
-            r.estimate_amount, dms.total_sale
+            r.estimate_amount, coalesce(dms.total_sale, gs_dms.total_sale) as total_sale
      from bp_referrals r
      left join lateral (
        select row_data->>'Total Sale' as total_sale, row_data->>'VinNo' as vin_no
@@ -934,7 +934,27 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
        order by uploaded_at desc
        limit 1
      ) dms on true
-     left join ce_leads cl on cl.vin = upper(trim(dms.vin_no))
+     -- One-off fallback (2026-12-11, at the user's request, referral #292):
+     -- a referral meant for Body & Paint but actually closed as a General
+     -- Service job shows up as "BPJ" + the real GSJ/TXC/... job order (the
+     -- BPM's "enter RO" field always prepends "BPJ"), so it never has a
+     -- ssrv089_bp row to pull an invoiced amount from. Only kicks in when
+     -- dms above found nothing AND matched_ro_no still has a letter
+     -- (not just digits) right after "BPJ" — a genuine BPJ job order is
+     -- "BPJ" + digits only, so this never fires for the normal case.
+     left join lateral (
+       select row_data->>'Total Sale' as total_sale, row_data->>'VinNo' as vin_no
+       from raw_upload_rows
+       where report_type = 'ssrv089'
+         and dms.total_sale is null
+         and r.matched_ro_no is not null
+         and ${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")} ~ '^BPJ[A-Z]'
+         and branch = r.assigned_branch
+         and ${NORMALIZE_RO_SQL(`upper(coalesce(row_data->>'JobOrder No', ''))`)} = regexp_replace(${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")}, '^BPJ', '')
+       order by uploaded_at desc
+       limit 1
+     ) gs_dms on true
+     left join ce_leads cl on cl.vin = upper(trim(coalesce(dms.vin_no, gs_dms.vin_no)))
      where (r.validated_at is not null or r.pending_ro_no is not null or r.ro_matched_at is not null)
        and ($1::text[] is null or r.assigned_branch = any($1::text[]))
      order by r.referring_employee_name nulls last, r.submitted_at`,
