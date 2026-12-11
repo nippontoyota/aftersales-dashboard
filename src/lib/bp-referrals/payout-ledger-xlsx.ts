@@ -49,12 +49,15 @@ type DetailLine = {
 
 /** One line per referral (2026-12-08, at the user's request — this used to
  * be one line per component, so a car that earned both ₹50 and ₹200 showed
- * up twice). Each component is still only counted if its own date falls in
- * `range` (null = all time) — a referral validated last month but RO-
- * matched this month shows up in both months' exports, but only with the
- * component(s) that actually happened in that window, so the row's own
- * Amount still foots to the Summary sheet. A referral with neither
- * component in range is left out entirely. */
+ * up twice). Scoped by the referral's own submitted_at falling in `range`
+ * (null = all time) — NOT by when each component was earned (2026-12-11, at
+ * the user's request: the incentive is for referrals *submitted* that
+ * month, so a car submitted in November but validated or RO-matched in
+ * December still belongs in November's export, showing whatever it has
+ * earned so far — and a car submitted in October stays out of November's
+ * export even if it happened to validate or complete in November). A
+ * referral in range that hasn't earned anything yet (no validation, no RO
+ * entered) is left out, since it has nothing to pay. */
 /** The ₹200 "Completed" component's own trigger date — the RO match date
  * once confirmed, otherwise the date the (still-pending) RO number was
  * entered at all (2026-12-10, at the user's request: the employee is owed
@@ -67,9 +70,11 @@ function completedDateFor(c: PayoutDetailCandidate): Date | string | null {
 function buildDetailLines(candidates: PayoutDetailCandidate[], range: MonthRange | null): DetailLine[] {
   const lines: DetailLine[] = [];
   for (const c of candidates) {
-    const includeValidated = !!c.validatedAt && inRange(c.validatedAt, range);
+    if (!inRange(c.submittedAt, range)) continue;
+
+    const includeValidated = !!c.validatedAt;
     const completedDate = completedDateFor(c);
-    const includeCompleted = !!completedDate && inRange(completedDate, range);
+    const includeCompleted = !!completedDate;
     if (!includeValidated && !includeCompleted) continue;
 
     const component =
@@ -107,7 +112,9 @@ export const PAID_NOW_HEADER = "Amount Paid Now (₹) — fill in, then upload b
  *   (lifetime Earned/Paid/Outstanding, unchanged semantics — see
  *   loadPayoutLedger's doc comment on why that stays all-time), plus, only
  *   when a specific month is selected, a parallel "earned in that month"
- *   slice. Also carries the blank PAID_NOW_HEADER column HR fills in before
+ *   slice — "that month" meaning referrals *submitted* that month (see
+ *   buildDetailLines), not whenever they happened to validate/complete.
+ *   Also carries the blank PAID_NOW_HEADER column HR fills in before
  *   uploading the file back.
  * - Detail: every individual car/RO line behind those Summary numbers (see
  *   buildDetailLines), scoped the same way, so the figures HR is asked to
@@ -116,8 +123,8 @@ export const PAID_NOW_HEADER = "Amount Paid Now (₹) — fill in, then upload b
  * Both sheets are scoped to the same employees as the on-screen ledger
  * (outstanding balance > 0 only) — this is BP HO's payout run, not a
  * historical referral report (that's the separate Group Report export).
- * When a specific month is picked, an employee with nothing earned that
- * month is left off both sheets entirely (2026-12-11, at the user's
+ * When a specific month is picked, an employee with no referral submitted
+ * that month is left off both sheets entirely (2026-12-11, at the user's
  * request) — Outstanding itself is still the lifetime figure for whoever
  * remains, since that's the real running balance, not this month's slice.
  */
@@ -138,14 +145,15 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
     }
   }
 
-  // When a specific month is selected, only list employees who actually
-  // earned something that month (2026-12-11, at the user's request — the
-  // Summary used to list every outstanding employee regardless of month,
-  // which looked like entries from other months "leaking into" a November
-  // export). The Detail sheet below was already scoped correctly via
-  // buildDetailLines; this is the matching fix for Summary. Outstanding
-  // itself stays the lifetime figure for whoever remains (see
-  // loadPayoutLedger's doc comment on why that can't be sliced by month).
+  // When a specific month is selected, only list employees who have at
+  // least one referral *submitted* that month (2026-12-11, at the user's
+  // request — the Summary used to list every outstanding employee
+  // regardless of month, which looked like entries from other months
+  // "leaking into" a November export; and scoping by submission date, not
+  // by whenever a component happened to be earned, matches how the
+  // incentive is actually decided). Outstanding itself stays the lifetime
+  // figure for whoever remains (see loadPayoutLedger's doc comment on why
+  // that can't be sliced by month).
   const scopedLedger = range ? ledger.filter((row) => monthEarnedByEmployee.has(employeeKey(null, row.employeeName, row.employeeBranch))) : ledger;
 
   const workbook = new ExcelJS.Workbook();
