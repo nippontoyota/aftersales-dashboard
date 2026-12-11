@@ -13,10 +13,13 @@
  *
  * CO01B's GS bay count corrected from 24 to 20 (2026-10-01, user-confirmed —
  * the workbook figure was wrong; company-wide GS bays is 164, not 168).
+ *
+ * CO01A's GS bay count corrected from 24 to 19 (2026-12-11, user-confirmed —
+ * company-wide GS bays is now 159).
  */
 
 export const GS_BAYS: Readonly<Record<string, number>> = {
-  CO01A: 24,
+  CO01A: 19,
   CO01B: 20,
   IR01A: 5,
   KL01A: 10,
