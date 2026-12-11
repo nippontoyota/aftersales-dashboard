@@ -409,10 +409,11 @@ export function BpHoAnalyticsClient({
           </h2>
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold text-fg">Total owed: {inr(kpis.totalOwed)}</span>
+            <span className="text-xs font-semibold text-fg-muted">Export month</span>
             <select
               value={payoutMonth}
               onChange={(e) => setPayoutMonth(e.target.value)}
-              title="Scopes the Excel export's Detail sheet / month-earned column only — Outstanding above always stays all-time."
+              title="Scopes the Excel export only — the ledger above always stays all-time."
               className={`${control} h-8 px-2 text-xs`}
             >
               {monthOptions(payoutMonth).map((o) => (

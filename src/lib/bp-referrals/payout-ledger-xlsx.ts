@@ -116,6 +116,10 @@ export const PAID_NOW_HEADER = "Amount Paid Now (₹) — fill in, then upload b
  * Both sheets are scoped to the same employees as the on-screen ledger
  * (outstanding balance > 0 only) — this is BP HO's payout run, not a
  * historical referral report (that's the separate Group Report export).
+ * When a specific month is picked, an employee with nothing earned that
+ * month is left off both sheets entirely (2026-12-11, at the user's
+ * request) — Outstanding itself is still the lifetime figure for whoever
+ * remains, since that's the real running balance, not this month's slice.
  */
 export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExportParams): Promise<ExcelJS.Workbook> {
   const ledger = await loadPayoutLedger(branches);
@@ -134,6 +138,16 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
     }
   }
 
+  // When a specific month is selected, only list employees who actually
+  // earned something that month (2026-12-11, at the user's request — the
+  // Summary used to list every outstanding employee regardless of month,
+  // which looked like entries from other months "leaking into" a November
+  // export). The Detail sheet below was already scoped correctly via
+  // buildDetailLines; this is the matching fix for Summary. Outstanding
+  // itself stays the lifetime figure for whoever remains (see
+  // loadPayoutLedger's doc comment on why that can't be sliced by month).
+  const scopedLedger = range ? ledger.filter((row) => monthEarnedByEmployee.has(employeeKey(null, row.employeeName, row.employeeBranch))) : ledger;
+
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "Aftersales Intelligence Dashboard";
   workbook.created = new Date();
@@ -150,7 +164,7 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
   addTitleAndHeader(summarySheet, `Payout Ledger — ${monthLabel(month)}`, headers);
 
   const moneyColIndexes = [6, 7, 8, ...(range ? [9] : [])];
-  ledger.forEach((row: PayoutLedgerRow, i) => {
+  scopedLedger.forEach((row: PayoutLedgerRow, i) => {
     const r = 3 + i;
     const sheetRow = summarySheet.getRow(r);
     sheetRow.getCell(1).value = row.employeeId ?? "";
@@ -168,8 +182,8 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
     for (const c of moneyColIndexes) sheetRow.getCell(c).numFmt = MONEY_FMT;
     styleDataRow(sheetRow, headers.length, { band: i % 2 === 1 });
   });
-  if (ledger.length === 0) {
-    summarySheet.getRow(3).getCell(1).value = "Nothing outstanding.";
+  if (scopedLedger.length === 0) {
+    summarySheet.getRow(3).getCell(1).value = range ? `Nothing earned in ${monthLabel(month)}.` : "Nothing outstanding.";
   }
 
   // ================= Sheet 2: Detail (the car/RO trail) =================
