@@ -64,7 +64,7 @@ export function VpBayUtilizationSection({
         <div className="rounded-xl border border-accent/20 bg-accent-soft/20 p-5 shadow-card">
           <div className="text-[10px] font-semibold uppercase tracking-widest text-fg-subtle">Gross Profit · MTD</div>
           <div className="mt-1.5 text-3xl font-semibold tabular-nums tracking-tighter text-fg">{formatCompactCurrency(profit.grossProfitMtd)}</div>
-          <div className="mt-1 text-[11px] text-fg-faint">Parts + Labour Profit + TGLOSS Margin + 100% Scrap & Used Oil</div>
+          <div className="mt-1 text-[11px] text-fg-faint">Parts + Labour Profit + 100% Scrap & Used Oil</div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <ProfitTile label="Total Parts Profit" value={profit.partsProfitMtd} sub="20% of GUS + BPU Parts + External Sales" />
