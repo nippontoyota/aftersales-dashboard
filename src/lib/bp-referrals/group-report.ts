@@ -144,8 +144,14 @@ export async function loadGroupReportRows(range: DateRange, branches?: string[])
        r.referring_employee_branch, r.referring_employee_dept, r.assigned_branch, r.vehicle_reg_no, r.vehicle_model,
        r.matched_ro_no, r.pending_ro_no, r.estimate_amount, r.validated_at, r.ro_matched_at,
        r.closed_reason, r.not_interested_reason, r.lost_reason, r.self_arrived_reason,
-       dms.total_sale, dms.part_sale, dms.part_cost, dms.pnt_mat_sale, dms.pnt_mat_cost,
-       dms.labour_sale, dms.labour_cost, cl.vehicle_model as dms_vehicle_model
+       coalesce(dms.total_sale, gs_dms.total_sale) as total_sale,
+       coalesce(dms.part_sale, gs_dms.part_sale) as part_sale,
+       coalesce(dms.part_cost, gs_dms.part_cost) as part_cost,
+       coalesce(dms.pnt_mat_sale, gs_dms.pnt_mat_sale) as pnt_mat_sale,
+       coalesce(dms.pnt_mat_cost, gs_dms.pnt_mat_cost) as pnt_mat_cost,
+       coalesce(dms.labour_sale, gs_dms.labour_sale) as labour_sale,
+       coalesce(dms.labour_cost, gs_dms.labour_cost) as labour_cost,
+       cl.vehicle_model as dms_vehicle_model
      from bp_referrals r
      left join lateral (
        select
@@ -165,7 +171,35 @@ export async function loadGroupReportRows(range: DateRange, branches?: string[])
        order by uploaded_at desc
        limit 1
      ) dms on true
-     left join ce_leads cl on cl.vin = upper(trim(dms.vin_no))
+     -- One-off fallback (2026-12-11, at the user's request, referral #292,
+     -- same fix as store.ts's loadPayoutDetailCandidates): a referral meant
+     -- for Body & Paint but actually closed as a General Service job order
+     -- shows up as "BPJ" + the real GSJ/TXC/... job order (the BPM's "enter
+     -- RO" field always prepends "BPJ"), so it never has a ssrv089_bp row.
+     -- Only fires when dms above found nothing AND matched_ro_no still has
+     -- a letter right after "BPJ" — a genuine BP job order is "BPJ" +
+     -- digits only, so normal referrals are unaffected.
+     left join lateral (
+       select
+         row_data->>'Total Sale' as total_sale,
+         row_data->>'Part Sale' as part_sale,
+         row_data->>'Part Cost' as part_cost,
+         row_data->>'Pnt Mat Sale' as pnt_mat_sale,
+         row_data->>'Pnt Mat Cost' as pnt_mat_cost,
+         row_data->>'Labour Sale' as labour_sale,
+         row_data->>'Labour Cost' as labour_cost,
+         row_data->>'VinNo' as vin_no
+       from raw_upload_rows
+       where report_type = 'ssrv089'
+         and dms.total_sale is null
+         and r.matched_ro_no is not null
+         and ${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")} ~ '^BPJ[A-Z]'
+         and branch = r.assigned_branch
+         and ${NORMALIZE_RO_SQL(`upper(coalesce(row_data->>'JobOrder No', ''))`)} = regexp_replace(${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")}, '^BPJ', '')
+       order by uploaded_at desc
+       limit 1
+     ) gs_dms on true
+     left join ce_leads cl on cl.vin = upper(trim(coalesce(dms.vin_no, gs_dms.vin_no)))
      where r.submitted_at >= $1::date and r.submitted_at < $2::date
        and ($3::text[] is null or r.assigned_branch = any($3::text[]))
      order by r.submitted_at`,
