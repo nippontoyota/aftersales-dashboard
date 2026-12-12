@@ -648,6 +648,53 @@ export async function transferReferral(id: number, fromBranch: string, toBranch:
   }
 }
 
+/** BP HO's own version of transferReferral — unlike a BPM, who can only move
+ * a referral out of their own branch, BP HO can move ANY referral to any
+ * branch (e.g. a customer who asked for a different showroom after the
+ * referral was already assigned). Narrower on the other axis though: only
+ * while the vehicle genuinely hasn't come in yet (2026-12-12, the user's
+ * explicit call) — once bp_estimate_invoice_no/pending_ro_no/ro_matched_at is
+ * set (Vehicle received onward, see classify() in kpi-shared.tsx) or the
+ * referral is closed, the branch has already started work against it and a
+ * silent branch swap would orphan that. */
+export async function transferReferralAsBpHo(id: number, toBranch: string, transferredBy: string): Promise<void> {
+  const { rows } = await pool.query<{
+    assigned_branch: string | null;
+    bp_estimate_invoice_no: string | null;
+    pending_ro_no: string | null;
+    ro_matched_at: Date | string | null;
+    closed_at: Date | string | null;
+  }>(
+    `select assigned_branch, bp_estimate_invoice_no, pending_ro_no, ro_matched_at, closed_at from bp_referrals where id = $1`,
+    [id],
+  );
+  const referral = rows[0];
+  if (!referral) throw new Error("Referral not found.");
+  if (!referral.assigned_branch) throw new Error("Assign a branch before transferring.");
+  if (referral.assigned_branch === toBranch) throw new Error("Already assigned to that branch.");
+  if (referral.closed_at) throw new Error("This referral is already closed.");
+  if (referral.bp_estimate_invoice_no || referral.pending_ro_no || referral.ro_matched_at) {
+    throw new Error("The vehicle has already come in — this referral can no longer be transferred.");
+  }
+
+  const fromBranch = referral.assigned_branch;
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      `insert into bp_referral_transfers (referral_id, from_branch, to_branch, transferred_by) values ($1, $2, $3, $4)`,
+      [id, fromBranch, toBranch, transferredBy],
+    );
+    await client.query(`update bp_referrals set assigned_branch = $2 where id = $1`, [id, toBranch]);
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 /** BPM types in the actual RO number against their own queue entry
  * (2026-10-26, the user's call — replaces the old blind vehicle-reg-no-only
  * auto-match as the ₹200 completion trigger). Checked immediately against

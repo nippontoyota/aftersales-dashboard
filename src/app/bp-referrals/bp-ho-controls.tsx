@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useRef } from "react";
+import { useActionState, useRef, useState } from "react";
 import { control } from "@/lib/ui";
 import { branchName } from "@/lib/branch-names";
 import {
   assignBranchAction,
+  hoTransferReferralAction,
   markPayoutPaidAction,
   payoutUploadAction,
   rescanUnmatchedReferralsAction,
@@ -15,6 +16,56 @@ import {
 } from "./bp-ho-actions";
 
 const ASSIGN_INIT: BpHoActionState = { error: null, ok: false };
+const HO_TRANSFER_INIT: BpHoActionState = { error: null, ok: false };
+
+/** BP HO's own transfer control — unlike a BPM's "Transfer to another
+ * branch" (bpm-queue-client.tsx's TransferControl), this isn't limited to
+ * the viewer's own branch: BP HO can redirect any assigned referral to any
+ * other branch, right from the main referral table. Only rendered for
+ * referrals the vehicle hasn't reached yet — see transferReferralAsBpHo's
+ * doc comment for why (2026-12-12, the user's explicit request). */
+export function HoTransferControl({ referralId, currentBranch, branchCodes }: { referralId: number; currentBranch: string; branchCodes: string[] }) {
+  const [state, action, pending] = useActionState(hoTransferReferralAction, HO_TRANSFER_INIT);
+  const [open, setOpen] = useState(false);
+  const options = branchCodes.filter((b) => b !== currentBranch);
+
+  if (state.ok) return <span className="text-[11px] font-medium text-good">Transferred ✓</span>;
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="text-[11px] font-medium text-accent-text hover:underline">
+        Transfer
+      </button>
+    );
+  }
+
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-1">
+      <input type="hidden" name="id" value={referralId} />
+      <select name="toBranch" required defaultValue="" className={`${control} h-7 px-1.5 text-xs`}>
+        <option value="" disabled>
+          To branch…
+        </option>
+        {options.map((b) => (
+          <option key={b} value={b}>
+            {branchName(b)} ({b})
+          </option>
+        ))}
+      </select>
+      <button
+        type="submit"
+        disabled={pending}
+        className="h-7 rounded-md bg-accent px-2 text-xs font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-60"
+      >
+        {pending ? "…" : "Confirm"}
+      </button>
+      <button type="button" onClick={() => setOpen(false)} className="text-[11px] text-fg-muted hover:underline">
+        Cancel
+      </button>
+      {state.error ? <span className="w-full text-[11px] text-bad">{state.error}</span> : null}
+    </form>
+  );
+}
 
 /** BP HO manually resolving a referral whose free-text branch never
  * matched anything — shared by the main referral table and the KPI

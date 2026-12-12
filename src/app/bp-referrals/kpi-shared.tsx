@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 import { control, eyebrow } from "@/lib/ui";
 import { branchName } from "@/lib/branch-names";
 import type { BpmQueueReferral } from "./bpm-queue-client";
-import { AssignBranchForm } from "./bp-ho-controls";
+import { AssignBranchForm, HoTransferControl } from "./bp-ho-controls";
 
 export function fmt(ts: Date | string | null): string {
   if (!ts) return "—";
@@ -242,6 +242,11 @@ export function ReferralTable({
                       <>
                         {branchName(r.assigned_branch)} ({r.assigned_branch})
                         {r.transferred_from ? <div className="text-[11px] text-fg-faint">from {branchName(r.transferred_from)}</div> : null}
+                        {!r.closed_at && !r.bp_estimate_invoice_no && !r.pending_ro_no && !r.ro_matched_at ? (
+                          <div className="mt-0.5">
+                            <HoTransferControl referralId={r.id} currentBranch={r.assigned_branch} branchCodes={allBranchCodes} />
+                          </div>
+                        ) : null}
                       </>
                     ) : (
                       <AssignBranchForm referralId={r.id} branchCodes={allBranchCodes} />
