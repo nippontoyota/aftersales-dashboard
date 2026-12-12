@@ -38,7 +38,7 @@ export function CollapsibleCard({
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
         >
           <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-fg-subtle">{title}</span>

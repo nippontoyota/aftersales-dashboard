@@ -9,7 +9,8 @@ import { loadDashboardData, loadNavState } from "@/lib/dashboard-data";
 import { NoDataForDate } from "@/components/no-data-for-date";
 import { SaAnalyticsSections } from "@/components/sa-analytics-sections";
 import { SaBranchSelect } from "@/components/sa-branch-select";
-import { aggregateCloseSaRows, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { aggregateCloseSaRows, mergeOthersJobCodeCounts, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { findOthersJobCodeHits, othersJobCodeCountsBySa } from "@/lib/close-sa-analytics/others-job-codes";
 import { findRepeatJobs, repeatJobCountsBySa } from "@/lib/close-sa-analytics/repeat-jobs";
 import { loadCloseSaAnalyticsForAllBranches } from "@/lib/close-sa-analytics/store";
 import { listAllAccessoriesStaff } from "@/lib/accessories-staff-store";
@@ -93,6 +94,14 @@ async function BranchesContent({
   const repeatCounts = repeatJobCountsBySa(repeatFlagsByBranch.flat());
   mergeRepeatJobCounts(closeSaTotals, repeatCounts);
 
+  // CO01A-only "Others" Job Code counts (47299/42099, 2026-12-04) — same
+  // live-query pattern as the repeat-jobs merge above, just skipped entirely
+  // for every other branch.
+  if (branchesInvolved.includes("CO01A")) {
+    const othersHits = await findOthersJobCodeHits("CO01A", monthStart, data.date);
+    mergeOthersJobCodeCounts(closeSaTotals, othersJobCodeCountsBySa(othersHits));
+  }
+
   return (
     <div className="mx-auto max-w-[1600px] p-6">
       <DashboardPageHeader
@@ -122,6 +131,15 @@ async function BranchesContent({
             extraParams={data.region !== "All" ? { region: data.region } : undefined}
             branches={data.report.branches.map((b) => b.branch)}
           />
+          <a
+            href={`/api/close-sa-analytics/export?date=${data.date}${saBranch ? `&branch=${saBranch}` : ""}`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2"
+          >
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <path d="M8 2v8m0 0-3-3m3 3 3-3M3 13h10" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Download Excel
+          </a>
         </div>
         <SaAnalyticsSections
           totals={closeSaTotals}

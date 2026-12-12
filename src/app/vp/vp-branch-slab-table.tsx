@@ -69,7 +69,7 @@ function SlabCell({
   const onPace = projectedRatio !== null && projectedRatio >= 1;
   const toneClassName =
     ratio === null ? "bg-surface-2 text-fg-faint" : achieved ? slabBandClassName(ratio) : onPace ? `${SLAB_GREEN_CLASS} border border-dashed border-emerald-400/50` : slabBandClassName(projectedRatio);
-  const badgeClass = `flex h-6 w-full items-center justify-center rounded text-[11px] font-semibold tabular-nums ${toneClassName}`;
+  const badgeClass = `flex h-6 w-full items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${toneClassName}`;
   const label = ratio === null ? "—" : formatPercent(ratio);
   const isTotal = branch === ALL_BRANCHES_LABEL;
   return (
@@ -148,6 +148,7 @@ export function VpBranchSlabTable({
   incentiveSlabTargets,
   date,
   holidays,
+  defaultOpen,
 }: {
   branches: BranchReport[];
   group: VpScopeMetrics;
@@ -155,6 +156,7 @@ export function VpBranchSlabTable({
   date: string;
   /** HQ-flagged report_holidays, as plain strings — same convention as IncentiveSlabIndicator's `holidays` prop. */
   holidays: string[];
+  defaultOpen?: boolean;
 }) {
   const holidaySet = new Set(holidays);
 
@@ -175,13 +177,14 @@ export function VpBranchSlabTable({
       subtitle="Target and % achievement for each slab, graded against Total Revenue Stream — colour reflects month-end pace, solid green once actually achieved, dashed green while on pace"
       branches={withTotal}
       columns={columns}
+      defaultOpen={defaultOpen}
       scroll={false}
       roomy
       renderBranchCell={(row) => <VpBranchLabel label={row.branch} />}
       actions={
         <a
           href={`/api/vp/slab-targets-export?date=${date}`}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted hover:bg-surface-2 hover:text-fg"
           title="Download Target and Achievement in ₹, whole rupees, as an Excel file"
         >
           <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">

@@ -205,7 +205,7 @@ export function GusPerCarCell({
         type="button"
         onClick={() => setOpen(true)}
         title={`${branch} — ${METRIC_LABEL[metric]}: rank & detail`}
-        className={`flex h-8 w-20 items-center justify-center whitespace-nowrap rounded text-sm font-semibold tabular-nums transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${className}`}
+        className={`flex h-8 w-20 items-center justify-center whitespace-nowrap rounded-full text-sm font-semibold tabular-nums transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${className}`}
       >
         {formatCompact(value)}
       </button>

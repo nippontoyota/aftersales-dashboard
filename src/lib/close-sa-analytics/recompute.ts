@@ -58,11 +58,10 @@ async function recomputeCloseSaAnalyticsForDatesLocked(branch: string, dates: st
 
   for (const date of dates) {
     try {
-      const [serviceInfoRowsRaw, serviceInfoBpRowsRaw, labourSalesRows, partSaleRows] = await Promise.all([
+      const [serviceInfoRowsRaw, serviceInfoBpRowsRaw, labourSalesRows] = await Promise.all([
         loadRawUploadRows("service_info", date, branch),
         loadRawUploadRows("service_info_bp", date, branch),
         loadRawUploadRows("labour_sales", date, branch),
-        loadRawUploadRows("part_sale", date, branch),
       ]);
 
       // Only an RO's TRUE final Service Info date should contribute to MTD
@@ -78,8 +77,10 @@ async function recomputeCloseSaAnalyticsForDatesLocked(branch: string, dates: st
       const serviceInfoRows = (serviceInfoRowsRaw as Record<string, unknown>[]).filter(isRosLatestSiRow);
       const serviceInfoBpRows = (serviceInfoBpRowsRaw as Record<string, unknown>[]).filter(isRosLatestSiRow);
 
-      // Tyre/battery and Parts ₹ (matched) are keyed to the ROs closing
-      // TODAY, not to today's own Part Sale rows (see computeCloseSaAnalytics's
+      // Every Part Sale-derived metric (tyre/battery, Parts ₹ (matched),
+      // engine flush, injector cleaner, synthetic oil, brake cleaning, DIY,
+      // external sales) is keyed to the ROs closing TODAY, not to today's
+      // own Part Sale rows (see computeCloseSaAnalytics's
       // partSaleRowsForClosedRos doc comment) — so they need every Part Sale
       // row anywhere in history for those ROs, fetched fresh on every
       // recompute of this date.
@@ -107,7 +108,6 @@ async function recomputeCloseSaAnalyticsForDatesLocked(branch: string, dates: st
         serviceInfoRows as Record<string, unknown>[],
         serviceInfoBpRows as Record<string, unknown>[],
         labourSalesRows as Record<string, unknown>[],
-        partSaleRows as Record<string, unknown>[],
         tier,
         roCloseSaMap,
         partSaleRowsForClosedRos as Record<string, unknown>[],
@@ -133,22 +133,16 @@ export async function recomputeCloseSaAnalytics(branch: string, date: string): P
 }
 
 /**
- * Catches up Part Sale rows that landed before their RO had a Close SA at
- * all. Parts are issued by the parts team before the job closes (confirmed
- * with the user 2026-10-27), so a Part Sale row's date is routinely
- * recomputed — by the upload that just saved it — while `roCloseSaMap` still
- * has no entry for its RO. That recompute is never revisited once the RO
- * finally closes in Service Info, because recomputeCloseSaAnalytics only
- * ever runs for the date of whichever file was just uploaded.
- *
- * Only matters for the metrics still scoped to "parts billed this day" now
- * (DIY, engine flush, injector cleaner, synthetic oil, brake cleaning,
- * external sales) — tyre/battery and Parts ₹ (matched)/matched-RO count
- * (2026-10-28) are keyed to the RO's close date and re-fetched fresh from
- * the RO's whole Part Sale history on every recompute, so they're already
- * correct the moment Service Info is recomputed; this catch-up is redundant
- * for those but harmless (recomputeCloseSaAnalyticsForDates recomputes the
- * whole day either way).
+ * Catches up Part Sale dates for ROs that just got (re)assigned a Close SA.
+ * Historically needed because some metrics were scoped to "parts billed
+ * this day" rather than the RO's close date, so a part billed before its
+ * job closed could be stuck under the wrong SA until this ran. As of
+ * 2026-12-11 every Part Sale-derived metric is keyed to the RO's close date
+ * and re-fetched fresh from the RO's whole Part Sale history on every
+ * recompute (see computeCloseSaAnalytics's partSaleRowsForClosedRos doc
+ * comment), so this catch-up is now always redundant — but harmless
+ * (recomputeCloseSaAnalyticsForDates recomputes the whole day either way).
+ * Kept rather than removed since nothing currently depends on it being gone.
  *
  * Call this right after a Service Info / Service Info (BP) upload with the
  * ROs that upload just saved — it finds every Part Sale date (this branch's

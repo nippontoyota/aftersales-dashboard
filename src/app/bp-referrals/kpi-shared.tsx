@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 import { control, eyebrow } from "@/lib/ui";
 import { branchName } from "@/lib/branch-names";
 import type { BpmQueueReferral } from "./bpm-queue-client";
-import { AssignBranchForm } from "./bp-ho-controls";
+import { AssignBranchForm, HoTransferControl } from "./bp-ho-controls";
 
 export function fmt(ts: Date | string | null): string {
   if (!ts) return "—";
@@ -242,6 +242,11 @@ export function ReferralTable({
                       <>
                         {branchName(r.assigned_branch)} ({r.assigned_branch})
                         {r.transferred_from ? <div className="text-[11px] text-fg-faint">from {branchName(r.transferred_from)}</div> : null}
+                        {!r.closed_at && !r.bp_estimate_invoice_no && !r.pending_ro_no && !r.ro_matched_at ? (
+                          <div className="mt-0.5">
+                            <HoTransferControl referralId={r.id} currentBranch={r.assigned_branch} branchCodes={allBranchCodes} />
+                          </div>
+                        ) : null}
                       </>
                     ) : (
                       <AssignBranchForm referralId={r.id} branchCodes={allBranchCodes} />
@@ -380,14 +385,15 @@ export function KpiModal({
       return true;
     });
     // The Follow-up KPI mixes overdue and not-yet-overdue validated
-    // referrals together — overdue ones come first, then validated-but-
-    // not-overdue ones, oldest last contact first within each group.
+    // referrals together — overdue ones come first. Within each group, sort
+    // by Submitted date (desc) so the visible date column reads in order,
+    // same as every other referral list in the app.
     if (title === "Follow-up") {
       result.sort((a, b) => {
         const aOverdue = classify(a) === "followup_overdue" ? 0 : 1;
         const bOverdue = classify(b) === "followup_overdue" ? 0 : 1;
         if (aOverdue !== bOverdue) return aOverdue - bOverdue;
-        return hoursSince(b.last_contacted_at ?? b.submitted_at) - hoursSince(a.last_contacted_at ?? a.submitted_at);
+        return hoursSince(b.submitted_at) - hoursSince(a.submitted_at);
       });
     }
     return result;

@@ -152,7 +152,7 @@ export function RaiseQueryButton({ flagHref }: { flagHref: string }) {
   return (
     <Link
       href={flagHref}
-      className="inline-flex items-center gap-1.5 rounded-md border border-accent/40 bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent-text transition-colors hover:border-accent hover:bg-accent-soft/70 print:hidden"
+      className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-on-accent shadow-sm transition-colors hover:bg-accent-hover print:hidden"
     >
       <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
         <path d="M4 2v12M4 3h8l-1.5 2.5L12 8H4" strokeLinecap="round" strokeLinejoin="round" />

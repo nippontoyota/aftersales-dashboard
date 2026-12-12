@@ -63,7 +63,7 @@ export function VpPairedKpiCard({
       <VpMetricArea className="mt-1.5 rounded hover:bg-surface-2/50" target={primaryTarget}>
         <div className="text-[10px] font-medium text-fg-faint">{primaryLabel}</div>
         <div className="mt-0.5 flex items-center gap-1.5">
-          <span className="text-lg font-semibold tracking-tight tabular-nums text-fg">{primaryValue}</span>
+          <span className="text-xl font-bold tracking-tight tabular-nums text-fg">{primaryValue}</span>
           {primaryTrend ? <TrendChip trend={primaryTrend} /> : null}
         </div>
         {primaryPace.runRatePerDay !== null ? (
@@ -76,7 +76,7 @@ export function VpPairedKpiCard({
       <VpMetricArea className="mt-2 rounded border-t border-border-subtle pt-2 hover:bg-surface-2/50" target={secondaryTarget}>
         <div className="text-[10px] font-medium text-fg-faint">{secondaryLabel}</div>
         <div className="mt-0.5 flex items-center gap-1.5">
-          <span className="text-base font-semibold tracking-tight tabular-nums text-fg">{secondaryValue}</span>
+          <span className="text-lg font-bold tracking-tight tabular-nums text-fg">{secondaryValue}</span>
           {secondaryTrend ? <TrendChip trend={secondaryTrend} /> : null}
         </div>
         {secondaryPace.runRatePerDay !== null ? (

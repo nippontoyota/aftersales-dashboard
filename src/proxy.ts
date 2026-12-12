@@ -58,6 +58,12 @@ export async function proxy(request: NextRequest) {
     const path = request.nextUrl.pathname;
     const isCePath = path === "/ce" || path.startsWith("/ce/") || path.startsWith("/api/ce/");
     const isCe = admin.role === "ce_head" || admin.role === "ce_agent";
+    // AMC Reminders (branch-facing) links into this one CE-owned detail
+    // page for its own contract records — that page itself enforces
+    // branch-scoping (see src/app/ce/amc/[id]/page.tsx), so it's the one
+    // /ce path branch admins may reach; everything else CE-owned stays off
+    // limits to them.
+    const isBranchAllowedCePath = admin.role === "branch" && /^\/ce\/amc\/[^/]+$/.test(path);
     if (isCe && path !== "/" && !isCePath) {
       if (path.startsWith("/api/")) return NextResponse.json({ error: "Not allowed." }, { status: 403 });
       const ceUrl = request.nextUrl.clone();
@@ -65,7 +71,7 @@ export async function proxy(request: NextRequest) {
       ceUrl.search = "";
       return NextResponse.redirect(ceUrl);
     }
-    if (!isCe && admin.role !== "hq" && isCePath) {
+    if (!isCe && admin.role !== "hq" && isCePath && !isBranchAllowedCePath) {
       const homeUrl = request.nextUrl.clone();
       homeUrl.pathname = "/";
       homeUrl.search = "";

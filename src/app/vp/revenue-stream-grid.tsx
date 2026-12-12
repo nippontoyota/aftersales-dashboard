@@ -198,19 +198,20 @@ export function RevenueStreamGrid({ scopes, branches, date, holidays }: { scopes
     // Scrolls with the page now (2026-09-28, at the VP's request — a capped
     // height + frozen header here, stacked with two more of the same on the
     // Regions section below, made the page feel like a stack of small boxed
-    // windows rather than one page). overflow-x-auto (not overflow-auto) is
-    // kept deliberately — this table is min-w-[720px] and needs to scroll
-    // horizontally on a narrow viewport; dropping it entirely would let the
-    // table force the whole page wider instead.
+    // windows rather than one page). "the page" is VpShell's own <main>
+    // overflow-y-auto box, not the window — its h-14 top bar is a sibling
+    // outside <main>, not overlapping it, so the sticky header pins at
+    // top-0 (not top-14, which would leave a 56px gap of unstuck content
+    // peeking above it, 2026-12-09 fix).
     <div className="overflow-clip rounded-2xl border border-border-subtle bg-surface">
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-border-subtle">
-            <th scope="col" className="sticky top-14 z-10 bg-surface-2 px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">
+            <th scope="col" className="sticky top-0 z-10 bg-surface-2 px-5 py-3 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">
               Metric
             </th>
             {scopes.map((s, i) => (
-              <ColumnHeader key={s.label} scope={s} className={`sticky top-14 z-10 bg-surface-2 ${i === 1 ? "border-l border-border-subtle" : ""}`} />
+              <ColumnHeader key={s.label} scope={s} className={`sticky top-0 z-10 bg-surface-2 ${i === 1 ? "border-l border-border-subtle" : ""}`} />
             ))}
           </tr>
         </thead>
@@ -303,7 +304,7 @@ export function RevenueStreamGrid({ scopes, branches, date, holidays }: { scopes
                         <ScopeFigure
                           spec={row.detail}
                           scope={s}
-                          className={`ml-auto flex h-7 w-fit min-w-24 items-center justify-center rounded px-2 text-sm font-semibold tabular-nums ${softBandClassName(row.band.value(s), row.band.bands)}`}
+                          className={`ml-auto flex h-7 w-fit min-w-24 items-center justify-center rounded-full px-2.5 text-sm font-semibold tabular-nums ${softBandClassName(row.band.value(s), row.band.bands)}`}
                         >
                           {row.get(s)}
                         </ScopeFigure>

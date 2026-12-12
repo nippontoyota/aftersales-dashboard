@@ -1,6 +1,6 @@
 import { pool } from "@/lib/db";
 import { listBranchCodes } from "@/lib/admin-store";
-import { resolveBranchCode } from "@/lib/bp-referrals/branch-match";
+import { redirectBpOnlyBranchForInactiveReferral, resolveBranchCode } from "@/lib/bp-referrals/branch-match";
 import { REGIONS, regionForBranch, type RegionName } from "@/lib/regions";
 import { normalizeRoNo } from "./ro-normalize";
 import { monthToRange, currentMonthKey, type MonthRange } from "@/lib/month-range";
@@ -195,10 +195,14 @@ export async function ensureAssignedBranches(): Promise<void> {
     [validCodes],
   );
   for (const row of rows) {
-    const resolved =
+    const rawResolved =
       resolveBranchCode(row.referring_employee_branch) ??
       (row.dealer_code && validCodes.includes(row.dealer_code) ? row.dealer_code : null) ??
       resolveBranchCode(row.dealer_code);
+    // 3C routes the three B&P-only branches (CO01E/KL01B/TR01B) to their
+    // paired main branch instead — the opposite of BP Referrals, which keep
+    // resolveBranchCode()'s result as-is. See branch-match.ts.
+    const resolved = redirectBpOnlyBranchForInactiveReferral(rawResolved);
     if (resolved && validCodes.includes(resolved)) {
       await pool.query(`update inactive_customer_referrals set assigned_branch = $1 where id = $2`, [resolved, row.id]);
     }

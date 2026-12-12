@@ -8,6 +8,7 @@ import { VpMetricArea } from "./vp-compare";
 import { VpExternalSalesKpiCard } from "./vp-external-sales-kpi-card";
 import type { MetricKey } from "./vp-metrics";
 import { VpPairedKpiCard } from "./vp-paired-kpi-card";
+import { VpRevenueMixLegend } from "./vp-revenue-mix-legend";
 
 /** Every hero card is the Group figure — clicking it lists the branches behind it, ranked. */
 function groupTarget(metric: MetricKey, value: number | null) {
@@ -55,8 +56,8 @@ export function VpKpiCards({
   holidays?: string[];
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-      <VpMetricArea className="h-full" target={groupTarget("totalRevenue", group.totalRevenueStreamMtd)}>
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+      <VpMetricArea className="h-full sm:col-span-3 lg:col-span-2" target={groupTarget("totalRevenue", group.totalRevenueStreamMtd)}>
       <RichKpiCard
         compact
         icon={<RevenueIcon />}
@@ -65,7 +66,14 @@ export function VpKpiCards({
         value={formatCompactCurrency(group.totalRevenueStreamMtd)}
         trend={trendFor(group.totalRevenueStreamMtd, previous?.totalRevenueStreamMtd, previousDate)}
         extra={
-          <IncentiveSlabIndicator scopeLabel="Group" actual={group.totalRevenueStreamMtd} slabs={group.incentiveSlabs} date={date} holidays={holidays} size={56} showActual={false} />
+          <div className="flex items-center gap-3">
+            <div className="w-[84px] shrink-0">
+              <IncentiveSlabIndicator scopeLabel="Group" actual={group.totalRevenueStreamMtd} slabs={group.incentiveSlabs} date={date} holidays={holidays} size={52} showActual={false} />
+            </div>
+            <div className="w-[140px] shrink-0">
+              <VpRevenueMixLegend group={group} />
+            </div>
+          </div>
         }
       />
       </VpMetricArea>

@@ -648,6 +648,53 @@ export async function transferReferral(id: number, fromBranch: string, toBranch:
   }
 }
 
+/** BP HO's own version of transferReferral — unlike a BPM, who can only move
+ * a referral out of their own branch, BP HO can move ANY referral to any
+ * branch (e.g. a customer who asked for a different showroom after the
+ * referral was already assigned). Narrower on the other axis though: only
+ * while the vehicle genuinely hasn't come in yet (2026-12-12, the user's
+ * explicit call) — once bp_estimate_invoice_no/pending_ro_no/ro_matched_at is
+ * set (Vehicle received onward, see classify() in kpi-shared.tsx) or the
+ * referral is closed, the branch has already started work against it and a
+ * silent branch swap would orphan that. */
+export async function transferReferralAsBpHo(id: number, toBranch: string, transferredBy: string): Promise<void> {
+  const { rows } = await pool.query<{
+    assigned_branch: string | null;
+    bp_estimate_invoice_no: string | null;
+    pending_ro_no: string | null;
+    ro_matched_at: Date | string | null;
+    closed_at: Date | string | null;
+  }>(
+    `select assigned_branch, bp_estimate_invoice_no, pending_ro_no, ro_matched_at, closed_at from bp_referrals where id = $1`,
+    [id],
+  );
+  const referral = rows[0];
+  if (!referral) throw new Error("Referral not found.");
+  if (!referral.assigned_branch) throw new Error("Assign a branch before transferring.");
+  if (referral.assigned_branch === toBranch) throw new Error("Already assigned to that branch.");
+  if (referral.closed_at) throw new Error("This referral is already closed.");
+  if (referral.bp_estimate_invoice_no || referral.pending_ro_no || referral.ro_matched_at) {
+    throw new Error("The vehicle has already come in — this referral can no longer be transferred.");
+  }
+
+  const fromBranch = referral.assigned_branch;
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    await client.query(
+      `insert into bp_referral_transfers (referral_id, from_branch, to_branch, transferred_by) values ($1, $2, $3, $4)`,
+      [id, fromBranch, toBranch, transferredBy],
+    );
+    await client.query(`update bp_referrals set assigned_branch = $2 where id = $1`, [id, toBranch]);
+    await client.query("commit");
+  } catch (err) {
+    await client.query("rollback");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 /** BPM types in the actual RO number against their own queue entry
  * (2026-10-26, the user's call — replaces the old blind vehicle-reg-no-only
  * auto-match as the ₹200 completion trigger). Checked immediately against
@@ -760,6 +807,7 @@ export type PayoutLedgerRow = {
    * — never assigned_branch, since the payout always follows the original
    * referring employee regardless of any transfer (see transferReferral). */
   employeeBranch: string | null;
+  employeeDept: string | null;
   validatedCount: number;
   completedCount: number;
   /** Lifetime earned, before netting off bp_referral_payouts. */
@@ -774,8 +822,12 @@ export type PayoutLedgerRow = {
 const VALIDATED_PAYOUT = 50;
 const COMPLETED_PAYOUT = 200;
 
-/** ₹50 per validated (genuine + interested) referral, another ₹200 once
- * its RO is matched (see ro-matcher.ts) — grouped per referring employee,
+/** ₹50 per validated (genuine + interested) referral, another ₹200 the
+ * moment the BPM enters an RO number at all — pending or confirmed (2026-12-
+ * 10, at the user's request: the employee shouldn't have to wait for the RO
+ * to close and show up in our own SSRV089-BP upload before they're owed the
+ * money; a mistyped/never-confirmed RO is a risk the BPM is taking, not the
+ * employee's problem). Grouped per referring employee,
  * for BP HO to action payment manually (see the CSV export route and
  * markPayoutPaid below). Only employees with an outstanding balance appear
  * — once a payout record covers what they earned, they drop off this list
@@ -804,14 +856,16 @@ export async function loadPayoutLedger(branches?: string[]): Promise<PayoutLedge
     referring_employee_id: string | null;
     referring_employee_name: string | null;
     referring_employee_branch: string | null;
+    referring_employee_dept: string | null;
     validated_count: string;
     completed_count: string;
     paid_amount: string;
   }>(
     `with earned as (
        select referring_employee_id, referring_employee_name, referring_employee_branch,
+              max(referring_employee_dept) as referring_employee_dept,
               count(*) filter (where validated_at is not null) as validated_count,
-              count(*) filter (where ro_matched_at is not null) as completed_count
+              count(*) filter (where pending_ro_no is not null or ro_matched_at is not null) as completed_count
        from bp_referrals
        where validated_at is not null
          and ($1::text[] is null or assigned_branch = any($1::text[]))
@@ -840,6 +894,7 @@ export async function loadPayoutLedger(branches?: string[]): Promise<PayoutLedge
         employeeId: r.referring_employee_id,
         employeeName: r.referring_employee_name,
         employeeBranch: r.referring_employee_branch,
+        employeeDept: r.referring_employee_dept,
         validatedCount,
         completedCount,
         amountEarned,
@@ -849,6 +904,139 @@ export async function loadPayoutLedger(branches?: string[]): Promise<PayoutLedge
     })
     .filter((r) => r.amountOwed > 0)
     .sort((a, b) => b.amountOwed - a.amountOwed);
+}
+
+export type PayoutDetailCandidate = {
+  employeeId: string | null;
+  employeeName: string | null;
+  employeeBranch: string | null;
+  employeeDept: string | null;
+  referralId: number;
+  vehicleRegNo: string | null;
+  vehicleModel: string | null;
+  customerPhone: string | null;
+  submittedAt: Date | string | null;
+  validatedAt: Date | string | null;
+  matchedRoNo: string | null;
+  roMatchedAt: Date | string | null;
+  /** RO number entered but not yet confirmed against an upload, and when —
+   * the ₹200 fires on this alone too now (2026-12-10), so the Payout ledger
+   * Detail sheet needs it to show the "Completed" line even before
+   * roMatchedAt is ever set. */
+  pendingRoNo: string | null;
+  pendingRoEnteredAt: Date | string | null;
+  estimateAmount: number | null;
+  /** The matched RO's real invoiced value ("Total Sale" off the DMS's own
+   * Cost & Sales - BP upload), same join group-report.ts's
+   * loadGroupReportRows already does for the separate Group Report export
+   * (2026-12-07, the user's request to add this to the Payout ledger's own
+   * Detail sheet too) — null for anything not RO-matched yet. */
+  invoicedAmount: number | null;
+};
+
+/** The individual referrals backing loadPayoutLedger's per-employee counts —
+ * the Payout ledger Excel export's Detail sheet reads straight off this (see
+ * payout-ledger-xlsx.ts), so BP HO/HR has the actual car/RO trail behind
+ * every ₹50/₹200 line instead of just a count. Every referral that ever
+ * earned either component — the ₹200 on pending_ro_no alone, same definition
+ * as loadPayoutLedger above, not only once ro_matched_at confirms it — is
+ * returned (unfiltered by branch/month/ledger
+ * membership here — the caller slices by month and by which employees are
+ * still on the current ledger, same as loadPayoutLedger itself). There's no
+ * customer-name column on bp_referrals (only customer_phone), so that's the
+ * closest identifying detail available per car. */
+function toAmount(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(String(value).replace(/,/g, "").trim());
+  return Number.isFinite(n) ? n : null;
+}
+
+export async function loadPayoutDetailCandidates(branches?: string[]): Promise<PayoutDetailCandidate[]> {
+  const { rows } = await pool.query<{
+    referring_employee_id: string | null;
+    referring_employee_name: string | null;
+    referring_employee_branch: string | null;
+    referring_employee_dept: string | null;
+    id: number;
+    vehicle_reg_no: string | null;
+    vehicle_model: string | null;
+    dms_vehicle_model: string | null;
+    customer_phone: string | null;
+    submitted_at: Date | string | null;
+    validated_at: Date | string | null;
+    matched_ro_no: string | null;
+    ro_matched_at: Date | string | null;
+    pending_ro_no: string | null;
+    pending_ro_entered_at: Date | string | null;
+    estimate_amount: string | null;
+    total_sale: string | null;
+  }>(
+    `select r.referring_employee_id, r.referring_employee_name, r.referring_employee_branch, r.referring_employee_dept,
+            r.id, r.vehicle_reg_no, r.vehicle_model, cl.vehicle_model as dms_vehicle_model,
+            r.customer_phone, r.submitted_at,
+            r.validated_at, r.matched_ro_no, r.ro_matched_at, r.pending_ro_no, r.pending_ro_entered_at,
+            r.estimate_amount, coalesce(dms.total_sale, gs_dms.total_sale) as total_sale
+     from bp_referrals r
+     left join lateral (
+       select row_data->>'Total Sale' as total_sale, row_data->>'VinNo' as vin_no
+       from raw_upload_rows
+       where report_type = 'ssrv089_bp'
+         and r.matched_ro_no is not null and r.matched_ro_no <> ''
+         and branch = r.assigned_branch
+         and ${NORMALIZE_RO_SQL(`upper(coalesce(row_data->>'JobOrder No', ''))`)} = ${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")}
+       order by uploaded_at desc
+       limit 1
+     ) dms on true
+     -- One-off fallback (2026-12-11, at the user's request, referral #292):
+     -- a referral meant for Body & Paint but actually closed as a General
+     -- Service job shows up as "BPJ" + the real GSJ/TXC/... job order (the
+     -- BPM's "enter RO" field always prepends "BPJ"), so it never has a
+     -- ssrv089_bp row to pull an invoiced amount from. Only kicks in when
+     -- dms above found nothing AND matched_ro_no still has a letter
+     -- (not just digits) right after "BPJ" — a genuine BPJ job order is
+     -- "BPJ" + digits only, so this never fires for the normal case.
+     left join lateral (
+       select row_data->>'Total Sale' as total_sale, row_data->>'VinNo' as vin_no
+       from raw_upload_rows
+       where report_type = 'ssrv089'
+         and dms.total_sale is null
+         and r.matched_ro_no is not null
+         and ${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")} ~ '^BPJ[A-Z]'
+         and branch = r.assigned_branch
+         and ${NORMALIZE_RO_SQL(`upper(coalesce(row_data->>'JobOrder No', ''))`)} = regexp_replace(${NORMALIZE_RO_SQL("upper(r.matched_ro_no)")}, '^BPJ', '')
+       order by uploaded_at desc
+       limit 1
+     ) gs_dms on true
+     left join ce_leads cl on cl.vin = upper(trim(coalesce(dms.vin_no, gs_dms.vin_no)))
+     where (r.validated_at is not null or r.pending_ro_no is not null or r.ro_matched_at is not null)
+       and ($1::text[] is null or r.assigned_branch = any($1::text[]))
+     order by r.referring_employee_name nulls last, r.submitted_at`,
+    [branches ?? null],
+  );
+  return rows.map((r) => ({
+    employeeId: r.referring_employee_id,
+    employeeName: r.referring_employee_name,
+    employeeBranch: r.referring_employee_branch,
+    employeeDept: r.referring_employee_dept,
+    referralId: r.id,
+    vehicleRegNo: r.vehicle_reg_no,
+    // Falls back to the VIN-derived model (matched RO's own DMS row -> the
+    // N-9 vehicle master in ce_leads) whenever the referring employee didn't
+    // supply one — same fallback group-report.ts's loadGroupReportRows
+    // already uses, added here 2026-12-08 at the user's request after
+    // noticing how often Vehicle Model was blank on a completed referral
+    // even though the real model is sitting in that RO's own upload data.
+    vehicleModel: r.vehicle_model ?? r.dms_vehicle_model,
+    customerPhone: r.customer_phone,
+    submittedAt: r.submitted_at,
+    validatedAt: r.validated_at,
+    matchedRoNo: r.matched_ro_no,
+    roMatchedAt: r.ro_matched_at,
+    pendingRoNo: r.pending_ro_no,
+    pendingRoEnteredAt: r.pending_ro_entered_at,
+    estimateAmount: toAmount(r.estimate_amount),
+    invoicedAmount: toAmount(r.total_sale),
+  }));
 }
 
 export type PayoutHistoryRow = {

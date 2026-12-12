@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentAdmin } from "@/lib/auth";
 import { listBranchCodes } from "@/lib/admin-store";
-import { assignBranch, markPayoutPaid } from "@/lib/bp-referrals/store";
+import { assignBranch, markPayoutPaid, transferReferralAsBpHo } from "@/lib/bp-referrals/store";
 import { rescanUnmatchedReferrals } from "@/lib/bp-referrals/ro-matcher";
+import { reconcilePayoutUpload } from "@/lib/bp-referrals/payout-upload";
 
 export type BpHoActionState = { error: string | null; ok: boolean };
 
@@ -29,6 +30,31 @@ export async function assignBranchAction(_prev: BpHoActionState, formData: FormD
   if (!validCodes.includes(branch)) return { error: "Unknown branch.", ok: false };
 
   await assignBranch(id, branch);
+  revalidatePath("/bp-referrals");
+  return { error: null, ok: true };
+}
+
+/** BP HO moving a referral to a different branch than the one it's currently
+ * assigned to — any branch, not just the branches a BPM could reach from its
+ * own queue, but only while the vehicle hasn't come in yet (see
+ * transferReferralAsBpHo's doc comment). */
+export async function hoTransferReferralAction(_prev: BpHoActionState, formData: FormData): Promise<BpHoActionState> {
+  const admin = requireBpHoAccess(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", ok: false };
+
+  const id = Number(formData.get("id"));
+  const toBranch = String(formData.get("toBranch") ?? "").trim();
+  if (!Number.isFinite(id) || id <= 0) return { error: "Bad referral id.", ok: false };
+  if (!toBranch) return { error: "Pick a branch to transfer to.", ok: false };
+
+  const validCodes = await listBranchCodes();
+  if (!validCodes.includes(toBranch)) return { error: "Unknown branch.", ok: false };
+
+  try {
+    await transferReferralAsBpHo(id, toBranch, admin.username);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't transfer that referral.", ok: false };
+  }
   revalidatePath("/bp-referrals");
   return { error: null, ok: true };
 }
@@ -72,4 +98,29 @@ export async function markPayoutPaidAction(_prev: MarkPaidState, formData: FormD
   await markPayoutPaid(employeeId, employeeName, employeeBranch, amount, admin.username);
   revalidatePath("/bp-referrals");
   return { error: null, ok: true };
+}
+
+export type PayoutUploadState = {
+  error: string | null;
+  result: { matched: number; skipped: number; errors: string[]; totalPaid: number } | null;
+};
+
+/** BP HO/HQ uploading back the Payout ledger workbook once HR has actually
+ * paid it out — bulk version of markPayoutPaidAction, see
+ * reconcilePayoutUpload's doc comment for the reconciliation rules. */
+export async function payoutUploadAction(_prev: PayoutUploadState, formData: FormData): Promise<PayoutUploadState> {
+  const admin = requireBpHoAccess(await getCurrentAdmin());
+  if (!admin) return { error: "Not allowed.", result: null };
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose a file to upload.", result: null };
+
+  try {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const result = await reconcilePayoutUpload(buffer, file.name, admin.username);
+    revalidatePath("/bp-referrals");
+    return { error: null, result };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Upload failed.", result: null };
+  }
 }

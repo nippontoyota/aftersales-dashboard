@@ -292,6 +292,10 @@ function SaRow({ totals, showBranch, variant }: { totals: CloseSaPeriodTotals; s
   const showEmToPm = variant === "default";
   const showPartsDetail = variant !== "pdi";
   const showFullPartsDetail = variant === "default" || variant === "bp";
+  // CO01A-only (2026-12-04, at the user's request), GS only — see
+  // others-job-codes.ts. totals.branches[0] is this SA's one branch (see
+  // aggregate.ts's (branch, closeSaName) keying).
+  const showOthersJobCodes = variant === "default" && totals.branches[0] === "CO01A";
   const showBpBlock = totals.bpRoCount > 0 && variant !== "pdi";
   const bpBlockFirst = variant === "bp";
 
@@ -402,6 +406,11 @@ function SaRow({ totals, showBranch, variant }: { totals: CloseSaPeriodTotals; s
                     {showEmToPm ? (
                       <div title="EM-flagged ROs (any tier) ÷ total Periodic Maintenance ROs">
                         EM-to-PM: {totals.pmRoCount > 0 ? `${totals.emCount}/${totals.pmRoCount} (${Math.round((emToPmPct(totals) ?? 0) * 100)}%)` : "—"}
+                      </div>
+                    ) : null}
+                    {showOthersJobCodes ? (
+                      <div title="Distinct ROs with Job Code 47299 / 42099 — generic catch-all codes, CO01A only">
+                        Others — Brake Shoe-Drum (47299): {totals.othersBrakeShoeDrumCount}, Tire-Wheel (42099): {totals.othersTireWheelCount}
                       </div>
                     ) : null}
                   </div>

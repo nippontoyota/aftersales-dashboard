@@ -47,7 +47,7 @@ export function VpExternalSalesKpiCard({
 
       <VpMetricArea className="mt-1.5 rounded hover:bg-surface-2/50" target={target}>
         <div className="flex items-center gap-1.5">
-          <span className="text-lg font-semibold tracking-tight tabular-nums text-fg">{value}</span>
+          <span className="text-xl font-bold tracking-tight tabular-nums text-fg">{value}</span>
           {trend ? <TrendChip trend={trend} /> : null}
         </div>
         {pace.runRatePerDay !== null ? (

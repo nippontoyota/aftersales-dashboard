@@ -12,6 +12,7 @@ const icons: Record<(typeof sections)[number]["key"], () => React.ReactNode> = {
   avf: AnalyticsIcon,
   mrs: MrsIcon,
   conquest: ConquestIcon,
+  amc: AmcIcon,
   reports: ReportsIcon,
 };
 
@@ -149,6 +150,10 @@ function MrsIcon() {
 
 function ConquestIcon() {
   return <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-5 w-5 shrink-0" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 7v3l2 1.5" strokeLinecap="round" strokeLinejoin="round" /><path d="M10 3v1.5M17 10h-1.5M10 17v-1.5M3 10h1.5" strokeLinecap="round" /></svg>;
+}
+
+function AmcIcon() {
+  return <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-5 w-5 shrink-0" aria-hidden="true"><path d="M5.5 3.5h9v13h-9z"/><path d="M8 7h4M8 10h4M8 13h2" strokeLinecap="round"/><circle cx="14" cy="14.5" r="2.5"/><path d="M14 13.3v1.2l.8.6" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
 
 function ReportsIcon() {

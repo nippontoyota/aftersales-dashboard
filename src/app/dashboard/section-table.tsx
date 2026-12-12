@@ -63,7 +63,12 @@ export function SectionTable({
   const table = (
     <table className="min-w-full text-xs">
       <thead
-        className={`text-left text-fg-subtle ${scroll ? "[&>tr>th]:sticky [&>tr>th]:top-0 [&>tr>th]:z-10 [&>tr>th]:shadow-[inset_0_-1px_0_var(--color-border)]" : "[&>tr>th]:sticky [&>tr>th]:top-14 [&>tr>th]:z-10 [&>tr>th]:shadow-[inset_0_-1px_0_var(--color-border)]"} [&>tr>th]:bg-surface-2`}
+        // Both branches pin at top-0: `scroll` tables have their own
+        // max-h/overflow-auto box (sticks to its own top), and `!scroll`
+        // tables scroll with the app shell's <main> — whose h-14 top bar is
+        // a sibling outside <main>, not overlapping it, so top-14 here would
+        // leave a 56px gap of unstuck content above the header (2026-12-09 fix).
+        className={`text-left text-fg-subtle [&>tr>th]:sticky [&>tr>th]:top-0 [&>tr>th]:z-10 [&>tr>th]:shadow-[inset_0_-1px_0_var(--color-border)] [&>tr>th]:bg-surface-2`}
       >
         <tr>
           <th className={`${scroll ? "sticky left-0" : ""} whitespace-nowrap bg-surface-2 ${cellPad}`}>Branch</th>

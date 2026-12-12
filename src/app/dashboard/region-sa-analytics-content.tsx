@@ -1,4 +1,5 @@
-import { aggregateCloseSaRows, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { aggregateCloseSaRows, mergeOthersJobCodeCounts, mergeRepeatJobCounts } from "@/lib/close-sa-analytics/aggregate";
+import { findOthersJobCodeHits, othersJobCodeCountsBySa } from "@/lib/close-sa-analytics/others-job-codes";
 import { findRepeatJobs, repeatJobCountsBySa } from "@/lib/close-sa-analytics/repeat-jobs";
 import { loadCloseSaAnalyticsForBranch } from "@/lib/close-sa-analytics/store";
 import { listAccessoriesStaffNamesForBranch } from "@/lib/accessories-staff-store";
@@ -84,6 +85,14 @@ export async function RegionSaAnalyticsContent({
   const repeatCounts = repeatJobCountsBySa(repeatFlagsByBranch.flat());
   mergeRepeatJobCounts(closeSaTotals, repeatCounts);
 
+  // CO01A-only "Others" Job Code counts (47299/42099, 2026-12-04) — same
+  // live-query pattern as the repeat-jobs merge above, just skipped entirely
+  // for every other branch.
+  if (branchesInvolved.includes("CO01A")) {
+    const othersHits = await findOthersJobCodeHits("CO01A", monthStart, date);
+    mergeOthersJobCodeCounts(closeSaTotals, othersJobCodeCountsBySa(othersHits));
+  }
+
   return (
     <div className="mx-auto max-w-[1500px] p-6">
       <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
@@ -103,6 +112,15 @@ export async function RegionSaAnalyticsContent({
       <div className="mt-4 flex items-center justify-end gap-2 text-xs text-fg-subtle">
         <span>Branch:</span>
         <SaBranchSelect selected={saBranch ?? "All"} date={date} basePath={basePath} branches={regionBranchCodes} />
+        <a
+          href={`/api/close-sa-analytics/export?date=${date}${saBranch ? `&branch=${saBranch}` : ""}`}
+          className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2"
+        >
+          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d="M8 2v8m0 0-3-3m3 3 3-3M3 13h10" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Download Excel
+        </a>
       </div>
 
       <div className="mt-4">

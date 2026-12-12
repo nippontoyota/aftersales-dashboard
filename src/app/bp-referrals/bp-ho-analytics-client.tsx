@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { control, eyebrow } from "@/lib/ui";
 import type { BpmQueueReferral } from "./bpm-queue-client";
 import type { PayoutLedgerRow, PayoutHistoryRow, BranchRollupRow } from "@/lib/bp-referrals/store";
-import { AssignBranchForm, MarkPaidButton, RescanButton } from "./bp-ho-controls";
+import { AssignBranchForm, MarkPaidButton, PayoutUploadForm, RescanButton } from "./bp-ho-controls";
 import {
   classify,
   fmt,
@@ -146,6 +146,12 @@ export function BpHoAnalyticsClient({
   // already has its own capped-height scroll box). Page resets whenever
   // the filters below change it out from under the current page.
   const [allReferralsPage, setAllReferralsPage] = useState(0);
+  // Scopes only the Payout ledger's Excel export (Summary's extra "Earned in
+  // <Month>" column + the whole Detail sheet) — independent of the page's
+  // own `month` prop/MonthPicker above, since the ledger's on-screen
+  // Outstanding balance deliberately stays all-time (see
+  // loadPayoutLedger's doc comment). Local state, not a URL param.
+  const [payoutMonth, setPayoutMonth] = useState("all");
 
   const filterBranchCodes = useMemo(
     () => [...new Set(referrals.map((r) => r.assigned_branch).filter((b): b is string => !!b))].sort(),
@@ -403,12 +409,26 @@ export function BpHoAnalyticsClient({
           </h2>
           <div className="flex items-center gap-3">
             <span className="text-sm font-semibold text-fg">Total owed: {inr(kpis.totalOwed)}</span>
+            <span className="text-xs font-semibold text-fg-muted">Export month</span>
+            <select
+              value={payoutMonth}
+              onChange={(e) => setPayoutMonth(e.target.value)}
+              title="Scopes the Excel export only — the ledger above always stays all-time."
+              className={`${control} h-8 px-2 text-xs`}
+            >
+              {monthOptions(payoutMonth).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
             <a
-              href="/api/bp-referrals/payout-export"
+              href={`/api/bp-referrals/payout-export?month=${payoutMonth}`}
               className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent hover:bg-accent-hover"
             >
-              Export CSV
+              Export Excel
             </a>
+            {canRescan ? <PayoutUploadForm /> : null}
             {canRescan ? <RescanButton /> : null}
           </div>
         </div>

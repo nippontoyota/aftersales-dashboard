@@ -1,57 +1,35 @@
 import { NextResponse } from "next/server";
 import { getCurrentAdmin } from "@/lib/auth";
-import { loadPayoutLedger } from "@/lib/bp-referrals/store";
 import { REGIONS } from "@/lib/regions";
+import { buildPayoutLedgerWorkbook } from "@/lib/bp-referrals/payout-ledger-xlsx";
 
-function csvCell(value: string | number | null): string {
-  const s = value === null ? "" : String(value);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-/** CSV export of the BP referral payout ledger — BP HO's own download, for
- * feeding into payroll/accounts separately. Same role gate as the BP HO
- * analytics page itself (see bp-referrals/page.tsx), plus a regional
- * manager's own scoped export (2026-10-29, the user's request) — their
- * region's branches only, same filter the page itself uses. */
-export async function GET() {
+/** Excel download of the BP referral payout ledger — BP HO's own download,
+ * for feeding into payroll/accounts separately, and the same file HR fills
+ * in and uploads back once paid (see payout-upload route). Replaced the
+ * plain CSV on 2026-12-07 with a styled workbook carrying the Detail sheet's
+ * car/RO trail — see payout-ledger-xlsx.ts. Same role gate as before, plus a
+ * `?month=` scope (defaults to "all", i.e. the same all-time view the CSV
+ * always was) — see buildPayoutLedgerWorkbook's doc comment on why the
+ * running Outstanding balance itself never becomes month-scoped. */
+export async function GET(request: Request) {
   const admin = await getCurrentAdmin();
   if (!admin || (admin.role !== "bp_ho" && admin.role !== "hq" && admin.role !== "regional")) {
     return NextResponse.json({ error: "Not allowed." }, { status: 403 });
   }
 
-  const ledger = await loadPayoutLedger(admin.role === "regional" ? [...REGIONS[admin.region]] : undefined);
-  const header = [
-    "Employee ID",
-    "Employee Name",
-    "Branch",
-    "Validated (₹50 each)",
-    "Completed (₹200 each)",
-    "Earned (₹)",
-    "Already Paid (₹)",
-    "Outstanding (₹)",
-  ];
-  const lines = [header.map(csvCell).join(",")];
-  for (const row of ledger) {
-    lines.push(
-      [
-        csvCell(row.employeeId),
-        csvCell(row.employeeName),
-        csvCell(row.employeeBranch),
-        csvCell(row.validatedCount),
-        csvCell(row.completedCount),
-        csvCell(row.amountEarned),
-        csvCell(row.amountPaid),
-        csvCell(row.amountOwed),
-      ].join(","),
-    );
-  }
-  const csv = lines.join("\r\n");
-  const date = new Date().toISOString().slice(0, 10);
+  const { searchParams } = new URL(request.url);
+  const month = searchParams.get("month") || "all";
 
-  return new NextResponse(csv, {
+  const branches = admin.role === "regional" ? [...REGIONS[admin.region]] : undefined;
+  const workbook = await buildPayoutLedgerWorkbook({ month, branches });
+  const buffer = await workbook.xlsx.writeBuffer();
+  const date = new Date().toISOString().slice(0, 10);
+  const suffix = month === "all" ? "all-time" : month;
+
+  return new NextResponse(new Uint8Array(buffer), {
     headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="bp-referral-payouts-${date}.csv"`,
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="bp-referral-payouts-${suffix}-${date}.xlsx"`,
     },
   });
 }

@@ -12,14 +12,20 @@ function when(iso: string): string {
   });
 }
 
-/** One recipient's own status + reply (or reply box) within a thread. */
+/** One recipient's own status + reply (or reply box) within a thread. Left
+ * edge colour echoes the status pill (info=replied, warn=waiting) — the same
+ * colour-coded-row pattern as the video reference's Signatures card, so the
+ * thread's progress reads at a glance without parsing each pill's text. */
 function RecipientRow({ recipient, canReply }: { recipient: VpQueryRecipient; canReply: boolean }) {
+  const answered = recipient.status === "answered";
   return (
-    <div className="mt-2 rounded-md border-l-2 border-accent bg-surface-2 px-3 py-2">
+    <div
+      className={`mt-2 rounded-md border-l-[3px] bg-surface-2 px-3 py-2 ${answered ? "border-l-[var(--color-info-solid)]" : "border-l-[var(--color-warn-solid)]"}`}
+    >
       <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-fg-subtle">
         <span>{recipientLabel(recipient)}</span>
-        <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${recipient.status === "answered" ? "border-info/30 bg-info-soft text-info" : "border-warn/30 bg-warn-soft text-warn"}`}>
-          {recipient.status === "answered" ? "Replied" : "Waiting"}
+        <span className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${answered ? "border-info/30 bg-info-soft text-info" : "border-warn/30 bg-warn-soft text-warn"}`}>
+          {answered ? "Replied" : "Waiting"}
         </span>
       </div>
       {recipient.reply ? (
@@ -67,7 +73,11 @@ export function VpFlagThread({
   ].filter(Boolean);
 
   return (
-    <div className="rounded-2xl border border-border-subtle bg-surface p-5">
+    <div
+      className={`rounded-2xl border border-l-[3px] border-border-subtle bg-surface p-5 ${
+        thread.archived ? "border-l-[var(--color-good-solid)]" : "border-l-[var(--color-warn-solid)]"
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span
           className={`rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize ${

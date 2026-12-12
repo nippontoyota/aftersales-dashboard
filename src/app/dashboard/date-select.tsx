@@ -37,6 +37,7 @@ export function DateSelect({
   region,
   basePath = "/dashboard",
   extraParams,
+  buttonClassName,
 }: {
   dates: string[];
   selected: string;
@@ -45,6 +46,10 @@ export function DateSelect({
   /** Extra query params to carry along on
    * every navigation — otherwise switching dates silently drops them. */
   extraParams?: Record<string, string>;
+  /** Extra classes appended after the shared `control` recipe — e.g. the
+   * VP header's `rounded-full` to match its pill-shaped action row. Omit to
+   * keep every other caller's existing look untouched. */
+  buttonClassName?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -118,7 +123,7 @@ export function DateSelect({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`${control} flex items-center gap-1.5 px-2.5`}
+        className={`${control} flex items-center gap-1.5 px-2.5 ${buttonClassName ?? ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
       >

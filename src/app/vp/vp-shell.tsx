@@ -1,44 +1,48 @@
-import { logoutAction } from "@/lib/actions";
+"use client";
+
+import { useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { VpNav, type VpNavKey } from "./vp-nav";
 
 /**
- * The VP's own bare page shell (2026-09-26, replacing AppShell's sidebar +
- * nav for this role entirely, at the VP's request — "just his one page").
- * A thin top strip (brand mark + theme toggle + sign out) and nothing
- * else — no nav links, no tabs. Regions and Queries, formerly their own nav
- * items, are now a section on the one page and the corner popup
- * respectively (see vp-queries-popup.tsx).
- *
- * Replacing AppShell also dropped AutoRefresh (added to AppShell the same
- * day, a few hours earlier) — the VP's page went silently static ever
- * since. Mounted here directly too (2026-10-01).
+ * The VP's own shell — a collapsible nav rail (same idiom as
+ * @/components/app-shell.tsx, built from the same reference video) plus a
+ * thin top strip (identity + theme toggle). Went bare (no nav at all) on
+ * 2026-09-26 when everything lived on one page; reinstated 2026-12-08 once
+ * the page split into its own routes (Overview, Revenue Per Vehicle,
+ * Incentive Slab Targets, TKM Targets Monthly/Quarterly) and needed real
+ * navigation between them instead of one long scroll.
  */
-export function VpShell({ identity, children }: { identity: string; children: React.ReactNode }) {
+export function VpShell({ identity, current, children }: { identity: string; current: VpNavKey; children: React.ReactNode }) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
   return (
-    <div className="min-h-screen bg-canvas text-fg">
+    <div className="flex h-screen overflow-hidden bg-canvas text-fg">
       <AutoRefresh />
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 print:hidden">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-accent text-xs font-bold text-on-accent">NT</div>
-          <div className="min-w-0 leading-tight">
-            <div className="truncate text-sm font-semibold text-fg">Nippon Toyota</div>
-            <div className="truncate text-[11px] text-fg-faint">{identity}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          <form action={logoutAction}>
+      <VpNav current={current} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 print:hidden">
+          <div className="flex items-center gap-3">
             <button
-              type="submit"
-              className="rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open menu"
+              className="rounded-md p-1.5 text-fg-subtle hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent lg:hidden"
             >
-              Sign out
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5" aria-hidden="true">
+                <path d="M3 5h14M3 10h14M3 15h14" strokeLinecap="round" />
+              </svg>
             </button>
-          </form>
-        </div>
-      </header>
-      <main>{children}</main>
+            <span className="text-sm font-semibold text-fg lg:hidden">Nippon Toyota</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="hidden text-[11px] text-fg-faint sm:inline">{identity}</span>
+            <ThemeToggle />
+          </div>
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+      </div>
     </div>
   );
 }

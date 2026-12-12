@@ -546,16 +546,14 @@ function readRoInfo(row: Record<string, unknown>, isBp: boolean): RoInfo {
  * Computes one branch/date's Close SA Analytics from that day's raw rows.
  * `serviceInfoRows`/`serviceInfoBpRows` are this branch/date's GS/BP Service
  * Info rows, `labourSalesRows` this date's Labour Sales rows (branch-wide —
- * Labour Sales carries no branch column of its own, see its parser), and
- * `partSaleRows` this branch/date's Part Sale rows. `tier` is the branch's
- * city tier for VAS price-list pricing (null skips VAS revenue entirely —
- * same as the existing price-list calculation).
+ * Labour Sales carries no branch column of its own, see its parser). `tier`
+ * is the branch's city tier for VAS price-list pricing (null skips VAS
+ * revenue entirely — same as the existing price-list calculation).
  */
 export function computeCloseSaAnalytics(
   serviceInfoRows: Record<string, unknown>[],
   serviceInfoBpRows: Record<string, unknown>[],
   labourSalesRows: Record<string, unknown>[],
-  partSaleRows: Record<string, unknown>[],
   tier: "A" | "B" | null,
   /** RO → Close SA name, from a wider window than this date's own Service
    * Info rows — see this module's doc comment above. Only Labour Sales /
@@ -563,15 +561,17 @@ export function computeCloseSaAnalytics(
   roCloseSaMap: Map<string, string>,
   /** Every Part Sale row (any date, this branch's whole history) whose
    * RefDocNo matches one of TODAY's closing ROs (the ROs in
-   * serviceInfoRows/serviceInfoBpRows) — used for tyre/battery, Parts ₹
-   * (matched), and matched-RO count. Confirmed with the user 2026-10-28:
-   * unlike engine-flush/injector-cleaner/synthetic-oil/brake-cleaning/DIY/
-   * external-sales above (scoped to this day's own Part Sale rows, i.e.
-   * "parts billed this day"), these should reflect "ROs this SA closed this
-   * day", since a part is routinely billed before its job physically
-   * closes — this is recomputed fresh from the RO's full Part Sale history
-   * every time this date is recomputed, so it never needs a separate
-   * catch-up once the RO closes (see close-sa-analytics/recompute.ts). */
+   * serviceInfoRows/serviceInfoBpRows) — used for every Part Sale metric
+   * (tyre/battery, Parts ₹ (matched), matched-RO count, engine flush,
+   * injector cleaner, synthetic oil, brake cleaning, DIY, external sales).
+   * All of these are keyed to "ROs this SA closed this day", not "parts
+   * billed this day" (confirmed with the user 2026-10-28 for tyre/battery/
+   * Parts ₹, extended 2026-12-11 to the rest at the user's request, so a
+   * part billed long before its job physically closes — the usual case —
+   * always lands in the month the RO actually closed in) — this is
+   * recomputed fresh from the RO's full Part Sale history every time this
+   * date is recomputed, so it never needs a separate catch-up once the RO
+   * closes (see close-sa-analytics/recompute.ts). */
   partSaleRowsForClosedRos: Record<string, unknown>[],
   /** Every Part Sale row (any date, this branch's whole history) whose
    * RefDocNo matches one of `partSaleRowsForClosedRos`'s own BillNo values —
@@ -781,44 +781,14 @@ export function computeCloseSaAnalytics(
     if (info.isBp) m.bpTglossRevenue += value;
   }
 
-  // --- Part Sale: join by RefDocNo (dash-stripped) to the RO. Confirmed
-  // ~65-68% real match rate, never assumed to be exhaustive. Close SA comes
-  // from roCloseSaMap (a wider window), not roInfoByRo (this day only) —
-  // see module doc comment above. Parts ₹/matched-RO count and tyre/battery
-  // moved off this loop (2026-10-28, at the user's request) — see
-  // partSaleRowsForClosedRos below; DIY/engine-flush/injector-cleaner/
-  // synthetic-oil/brake-cleaning/external-sales stay scoped to "parts billed
-  // today", unchanged.
-  for (const row of partSaleRows) {
-    const refDoc = normalizeRo(row[PS_REF_DOC_NO_COLUMN]);
-    if (!refDoc) continue;
-    const closeSaName = roCloseSaMap.get(refDoc);
-    if (!closeSaName) continue;
-    const m = metricsFor(closeSaName);
-
-    const part = normalizePart(row[PS_PART_NO_COLUMN]);
-    const qty = toQty(row[PS_SALE_QTY_COLUMN]);
-    if (ENGINE_FLUSH_PARTS.includes(part)) m.engineFlushCount += qty;
-    else if (INJECTOR_CLEANER_PARTS.includes(part)) m.injectorCleanerCount += qty;
-    else if (SYNTHETIC_OIL_PARTS.includes(part)) m.syntheticOilLtrs += qty / 10;
-    else if (BRAKE_CLEANING_SPRAY_PARTS.includes(part)) m.brakeCleaningCount += qty;
-
-    if (part.toUpperCase().startsWith(DIY_PART_PREFIX)) {
-      m.diyCount += qty;
-      m.diyRevenue += toQty(row[PS_NET_AMNT_COLUMN]);
-    }
-
-    const billNo = normalizePart(row[PS_BILL_NO_COLUMN]);
-    const customerName = normalizePart(row[PS_CUSTOMER_NAME_COLUMN]);
-    if (isExternalSalesRow(billNo, normalizePart(row[PS_REF_DOC_NO_COLUMN]), alwaysEligible) && !isExcludedCustomer(customerName)) {
-      m.externalSales += toQty(row[PS_NET_AMNT_COLUMN]);
-    }
-  }
-
-  // --- Tyre / Battery / Parts ₹ (matched) / matched-RO count: scoped to the
-  // ROs that CLOSED today, not to "parts billed today" — see
-  // partSaleRowsForClosedRos's doc comment above. Extended to Parts ₹ and
-  // its matched-RO count 2026-10-28, same request/reasoning as tyre/battery.
+  // --- Part Sale: join by RefDocNo (dash-stripped) to the RO, scoped to the
+  // ROs that CLOSED today (partSaleRowsForClosedRos), not to "parts billed
+  // today" — every metric below now follows that rule (2026-10-28 for tyre/
+  // battery/Parts ₹/matched-RO count, extended 2026-12-11 to engine flush/
+  // injector cleaner/synthetic oil/brake cleaning/DIY/external sales, at the
+  // user's request). Confirmed ~65-68% real match rate, never assumed to be
+  // exhaustive. Close SA comes from roCloseSaMap (a wider window), not
+  // roInfoByRo (this day only) — see module doc comment above.
   const matchedRosBySa = new Map<string, Set<string>>();
   // Original BillNo -> which SA/isBp it belongs to, for the cancellation
   // loop below — a cancellation row's RefDocNo is this BillNo, not an RO, so
@@ -842,6 +812,22 @@ export function computeCloseSaAnalytics(
     const qty = toQty(row[PS_SALE_QTY_COLUMN]);
     if (part.toUpperCase().startsWith(TYRE_PART_PREFIX)) m.tyreCount += qty;
     if (part.toUpperCase().startsWith(BATTERY_PART_PREFIX)) m.batteryCount += qty;
+
+    if (ENGINE_FLUSH_PARTS.includes(part)) m.engineFlushCount += qty;
+    else if (INJECTOR_CLEANER_PARTS.includes(part)) m.injectorCleanerCount += qty;
+    else if (SYNTHETIC_OIL_PARTS.includes(part)) m.syntheticOilLtrs += qty / 10;
+    else if (BRAKE_CLEANING_SPRAY_PARTS.includes(part)) m.brakeCleaningCount += qty;
+
+    if (part.toUpperCase().startsWith(DIY_PART_PREFIX)) {
+      m.diyCount += qty;
+      m.diyRevenue += netAmnt;
+    }
+
+    const billNoForExternal = normalizePart(row[PS_BILL_NO_COLUMN]);
+    const customerName = normalizePart(row[PS_CUSTOMER_NAME_COLUMN]);
+    if (isExternalSalesRow(billNoForExternal, normalizePart(row[PS_REF_DOC_NO_COLUMN]), alwaysEligible) && !isExcludedCustomer(customerName)) {
+      m.externalSales += netAmnt;
+    }
 
     const billNo = normalizeRo(row[PS_BILL_NO_COLUMN]);
     if (billNo) billNoToOriginalRo.set(billNo, { closeSaName, isBp: isBpRo(refDoc) });
