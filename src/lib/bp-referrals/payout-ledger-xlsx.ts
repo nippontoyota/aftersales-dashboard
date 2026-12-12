@@ -31,8 +31,10 @@ function inRange(d: Date | string | null, range: MonthRange | null): boolean {
 }
 
 type DetailLine = {
+  employeeId: string | null;
   employeeName: string | null;
   employeeBranch: string | null;
+  employeeDept: string | null;
   referralId: number;
   vehicleRegNo: string | null;
   vehicleModel: string | null;
@@ -80,8 +82,10 @@ function buildDetailLines(candidates: PayoutDetailCandidate[], range: MonthRange
     const component =
       includeValidated && includeCompleted ? "Validated + Completed" : includeValidated ? "Validated" : "Completed";
     lines.push({
+      employeeId: c.employeeId,
       employeeName: c.employeeName,
       employeeBranch: c.employeeBranch,
+      employeeDept: c.employeeDept,
       referralId: c.referralId,
       vehicleRegNo: c.vehicleRegNo,
       vehicleModel: c.vehicleModel,
@@ -197,32 +201,34 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
   // ================= Sheet 2: Detail (the car/RO trail) =================
   const detailSheet = workbook.addWorksheet("Detail");
   const detailHeaders = [
-    "Employee Name", "Branch", "Referral ID", "Vehicle Reg No", "Vehicle Model", "Customer Phone",
+    "Employee ID", "Employee Name", "Branch", "Department", "Referral ID", "Vehicle Reg No", "Vehicle Model", "Customer Phone",
     "Submitted Date", "Component", "Validated Date", "Completed Date", "RO No",
     "Estimate Amount (₹)", "Invoiced Amount (₹)", "Amount (₹)",
   ];
-  detailSheet.columns = [22, 14, 11, 14, 16, 14, 13, 18, 13, 13, 15, 16, 16, 12].map((width) => ({ width }));
+  detailSheet.columns = [12, 22, 14, 14, 11, 14, 16, 14, 13, 18, 13, 13, 15, 16, 16, 12].map((width) => ({ width }));
   addTitleAndHeader(detailSheet, `Payout Ledger — Detail (${monthLabel(month)})`, detailHeaders);
 
   detailLines.forEach((line, i) => {
     const r = 3 + i;
     const row = detailSheet.getRow(r);
-    row.getCell(1).value = line.employeeName ?? "";
-    row.getCell(2).value = line.employeeBranch ?? "";
-    row.getCell(3).value = line.referralId;
-    row.getCell(4).value = line.vehicleRegNo ?? "";
-    row.getCell(5).value = line.vehicleModel ?? "";
-    row.getCell(6).value = line.customerPhone ?? "";
-    row.getCell(7).value = asDate(line.submittedAt);
-    row.getCell(8).value = line.component;
-    row.getCell(9).value = asDate(line.validatedDate);
-    row.getCell(10).value = asDate(line.completedDate);
-    row.getCell(11).value = line.roNo ?? "";
-    row.getCell(12).value = line.estimateAmount;
-    row.getCell(13).value = line.invoicedAmount;
-    row.getCell(14).value = line.amount;
-    for (const c of [7, 9, 10]) row.getCell(c).numFmt = "dd/mm/yyyy";
-    for (const c of [12, 13, 14]) row.getCell(c).numFmt = MONEY_FMT;
+    row.getCell(1).value = line.employeeId ?? "";
+    row.getCell(2).value = line.employeeName ?? "";
+    row.getCell(3).value = line.employeeBranch ?? "";
+    row.getCell(4).value = line.employeeDept ?? "";
+    row.getCell(5).value = line.referralId;
+    row.getCell(6).value = line.vehicleRegNo ?? "";
+    row.getCell(7).value = line.vehicleModel ?? "";
+    row.getCell(8).value = line.customerPhone ?? "";
+    row.getCell(9).value = asDate(line.submittedAt);
+    row.getCell(10).value = line.component;
+    row.getCell(11).value = asDate(line.validatedDate);
+    row.getCell(12).value = asDate(line.completedDate);
+    row.getCell(13).value = line.roNo ?? "";
+    row.getCell(14).value = line.estimateAmount;
+    row.getCell(15).value = line.invoicedAmount;
+    row.getCell(16).value = line.amount;
+    for (const c of [9, 11, 12]) row.getCell(c).numFmt = "dd/mm/yyyy";
+    for (const c of [14, 15, 16]) row.getCell(c).numFmt = MONEY_FMT;
     styleDataRow(row, detailHeaders.length, { band: i % 2 === 1 });
   });
   if (detailLines.length === 0) {
@@ -230,10 +236,10 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
   } else {
     const totalRowNum = 3 + detailLines.length;
     const totalRow = detailSheet.getRow(totalRowNum);
-    totalRow.getCell(11).value = "Total";
+    totalRow.getCell(13).value = "Total";
     const total = detailLines.reduce((sum, l) => sum + l.amount, 0);
-    totalRow.getCell(14).value = { formula: `SUM(${colLetter(14)}3:${colLetter(14)}${totalRowNum - 1})`, result: total };
-    totalRow.getCell(14).numFmt = MONEY_FMT;
+    totalRow.getCell(16).value = { formula: `SUM(${colLetter(16)}3:${colLetter(16)}${totalRowNum - 1})`, result: total };
+    totalRow.getCell(16).numFmt = MONEY_FMT;
     styleDataRow(totalRow, detailHeaders.length, { total: true });
   }
 

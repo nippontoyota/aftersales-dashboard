@@ -906,6 +906,7 @@ export type PayoutDetailCandidate = {
   employeeId: string | null;
   employeeName: string | null;
   employeeBranch: string | null;
+  employeeDept: string | null;
   referralId: number;
   vehicleRegNo: string | null;
   vehicleModel: string | null;
@@ -951,6 +952,7 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     referring_employee_id: string | null;
     referring_employee_name: string | null;
     referring_employee_branch: string | null;
+    referring_employee_dept: string | null;
     id: number;
     vehicle_reg_no: string | null;
     vehicle_model: string | null;
@@ -965,7 +967,7 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     estimate_amount: string | null;
     total_sale: string | null;
   }>(
-    `select r.referring_employee_id, r.referring_employee_name, r.referring_employee_branch,
+    `select r.referring_employee_id, r.referring_employee_name, r.referring_employee_branch, r.referring_employee_dept,
             r.id, r.vehicle_reg_no, r.vehicle_model, cl.vehicle_model as dms_vehicle_model,
             r.customer_phone, r.submitted_at,
             r.validated_at, r.matched_ro_no, r.ro_matched_at, r.pending_ro_no, r.pending_ro_entered_at,
@@ -1011,6 +1013,7 @@ export async function loadPayoutDetailCandidates(branches?: string[]): Promise<P
     employeeId: r.referring_employee_id,
     employeeName: r.referring_employee_name,
     employeeBranch: r.referring_employee_branch,
+    employeeDept: r.referring_employee_dept,
     referralId: r.id,
     vehicleRegNo: r.vehicle_reg_no,
     // Falls back to the VIN-derived model (matched RO's own DMS row -> the
