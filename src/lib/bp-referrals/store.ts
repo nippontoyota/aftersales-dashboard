@@ -807,6 +807,7 @@ export type PayoutLedgerRow = {
    * — never assigned_branch, since the payout always follows the original
    * referring employee regardless of any transfer (see transferReferral). */
   employeeBranch: string | null;
+  employeeDept: string | null;
   validatedCount: number;
   completedCount: number;
   /** Lifetime earned, before netting off bp_referral_payouts. */
@@ -855,12 +856,14 @@ export async function loadPayoutLedger(branches?: string[]): Promise<PayoutLedge
     referring_employee_id: string | null;
     referring_employee_name: string | null;
     referring_employee_branch: string | null;
+    referring_employee_dept: string | null;
     validated_count: string;
     completed_count: string;
     paid_amount: string;
   }>(
     `with earned as (
        select referring_employee_id, referring_employee_name, referring_employee_branch,
+              max(referring_employee_dept) as referring_employee_dept,
               count(*) filter (where validated_at is not null) as validated_count,
               count(*) filter (where pending_ro_no is not null or ro_matched_at is not null) as completed_count
        from bp_referrals
@@ -891,6 +894,7 @@ export async function loadPayoutLedger(branches?: string[]): Promise<PayoutLedge
         employeeId: r.referring_employee_id,
         employeeName: r.referring_employee_name,
         employeeBranch: r.referring_employee_branch,
+        employeeDept: r.referring_employee_dept,
         validatedCount,
         completedCount,
         amountEarned,

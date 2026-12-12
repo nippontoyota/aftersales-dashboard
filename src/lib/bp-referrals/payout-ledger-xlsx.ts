@@ -167,29 +167,30 @@ export async function buildPayoutLedgerWorkbook({ month, branches }: PayoutExpor
   // ================= Sheet 1: Summary =================
   const summarySheet = workbook.addWorksheet("Summary");
   const baseHeaders = [
-    "Employee ID", "Employee Name", "Branch", "Validated (₹50 each)", "Completed (₹200 each)",
+    "Employee ID", "Employee Name", "Branch", "Department", "Validated (₹50 each)", "Completed (₹200 each)",
     "Earned (₹)", "Already Paid (₹)", "Outstanding (₹)",
   ];
   const monthHeaders = range ? [`Earned in ${monthLabel(month)} (₹)`] : [];
   const headers = [...baseHeaders, ...monthHeaders, PAID_NOW_HEADER];
-  summarySheet.columns = [12, 22, 14, 14, 14, 13, 13, 13, ...(range ? [16] : []), 36].map((width) => ({ width }));
+  summarySheet.columns = [12, 22, 14, 14, 14, 14, 13, 13, 13, ...(range ? [16] : []), 36].map((width) => ({ width }));
   addTitleAndHeader(summarySheet, `Payout Ledger — ${monthLabel(month)}`, headers);
 
-  const moneyColIndexes = [6, 7, 8, ...(range ? [9] : [])];
+  const moneyColIndexes = [7, 8, 9, ...(range ? [10] : [])];
   scopedLedger.forEach((row: PayoutLedgerRow, i) => {
     const r = 3 + i;
     const sheetRow = summarySheet.getRow(r);
     sheetRow.getCell(1).value = row.employeeId ?? "";
     sheetRow.getCell(2).value = row.employeeName ?? "";
     sheetRow.getCell(3).value = row.employeeBranch ?? "";
-    sheetRow.getCell(4).value = row.validatedCount;
-    sheetRow.getCell(5).value = row.completedCount;
-    sheetRow.getCell(6).value = row.amountEarned;
-    sheetRow.getCell(7).value = row.amountPaid;
-    sheetRow.getCell(8).value = row.amountOwed;
+    sheetRow.getCell(4).value = row.employeeDept ?? "";
+    sheetRow.getCell(5).value = row.validatedCount;
+    sheetRow.getCell(6).value = row.completedCount;
+    sheetRow.getCell(7).value = row.amountEarned;
+    sheetRow.getCell(8).value = row.amountPaid;
+    sheetRow.getCell(9).value = row.amountOwed;
     if (range) {
       const key = employeeKey(null, row.employeeName, row.employeeBranch);
-      sheetRow.getCell(9).value = monthEarnedByEmployee.get(key) ?? 0;
+      sheetRow.getCell(10).value = monthEarnedByEmployee.get(key) ?? 0;
     }
     for (const c of moneyColIndexes) sheetRow.getCell(c).numFmt = MONEY_FMT;
     styleDataRow(sheetRow, headers.length, { band: i % 2 === 1 });
