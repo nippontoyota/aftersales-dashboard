@@ -129,7 +129,10 @@ type NavKey =
   | (typeof CENTRAL_NAV_ITEMS)[number]["key"]
   | (typeof REGIONAL_RM_NAV_ITEMS)[number]["key"]
   | "bills"
-  | "bp-referrals";
+  | "bp-referrals"
+  // Not a visible nav item (no NAV_ITEMS entry) — only here so /billdesk can
+  // pass a correct `current` without mis-highlighting an unrelated tab.
+  | "billdesk";
 
 function DashboardIcon() {
   return (
@@ -356,6 +359,9 @@ const ICONS: Record<NavKey, () => React.ReactElement> = {
   branches: BranchesIcon,
   reports: ReportsIcon,
   bills: BillsIcon,
+  // Never actually rendered (no NAV_ITEMS entry for "billdesk") — only
+  // present to satisfy this Record's exhaustiveness check.
+  billdesk: BillsIcon,
   cancellations: CancellationsIcon,
   "bp-referrals": BpReferralsIcon,
   referrals: ReferralsIcon,
