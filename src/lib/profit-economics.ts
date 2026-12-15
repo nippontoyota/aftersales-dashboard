@@ -1,5 +1,7 @@
 import type { HeroSummary } from "./aggregate";
-import { grossProfitPerRo, revenuePerRo } from "./aggregate";
+import { channelGrossProfit, grossProfitPerRo, revenuePerRo } from "./aggregate";
+import { bpBayUtilization, gsBayUtilization, type BayUtilization } from "./bay-capacity";
+import type { BranchReport } from "./report";
 
 /**
  * Gross Profit / Revenue-per-RO formulas, shared by the CEO (ceo-data.ts)
@@ -87,5 +89,52 @@ export function computeUnitEconomics(
     bpBays: bpUtil?.bays ?? 0,
     gsTargetPerBayPerDay: perBayPerDay(gsUtil),
     bpTargetPerBayPerDay: perBayPerDay(bpUtil),
+  };
+}
+
+/** One branch's Productivity-per-Bay + Gross Profit detail row — shared by
+ * the branch dashboard (own branch only) and the regional manager's
+ * dashboard (every branch, company-wide), per the user's 2026-12-15 request.
+ * Reuses the same gsBayUtilization/bpBayUtilization/grossProfitPerRo
+ * formulas the VP (vp-data.ts's buildBranchUtilRow) and CEO views already
+ * use, at branch scope, so these numbers can never drift from theirs. */
+export type BranchProductivityRow = {
+  branch: string;
+  gs: BayUtilization | null;
+  bp: BayUtilization | null;
+  /** Channel Gross Profit, Rs — Labour + 20% × Parts, MTD. */
+  gsGrossProfitMtd: number | null;
+  bpGrossProfitMtd: number | null;
+  gsGrossProfitPerRo: number | null;
+  bpGrossProfitPerRo: number | null;
+  /** The branch's full modelled Gross Profit (Parts + Labour Profit + TGLOSS
+   * Margin + Scrap & Used Oil) — BranchReport.profitMtd, same figure the CEO
+   * dashboard's Profit tile shows. Not gsGrossProfitMtd + bpGrossProfitMtd
+   * (those two exclude TGLOSS/External Sales/Scrap & Used Oil, which aren't
+   * split by channel). */
+  combinedGrossProfitMtd: number | null;
+  /** combinedGrossProfitMtd ÷ (GUS + BPU ROs) — the blended Gross Profit/RO. */
+  blendedGrossProfitPerRo: number | null;
+  /** Always a number, never null — same as BranchReport's own fields. */
+  scrapRevenueMtd: number;
+  usedOilRevenueMtd: number;
+  totalRevenueMtd: number | null;
+};
+
+export function buildBranchProductivityRow(branch: BranchReport, workingDaysElapsed: number): BranchProductivityRow {
+  const totalRo = branch.gusRoMtd !== null && branch.bpuRoMtd !== null ? branch.gusRoMtd + branch.bpuRoMtd : null;
+  return {
+    branch: branch.branch,
+    gs: gsBayUtilization(branch.branch, branch.gusRoMtd, workingDaysElapsed),
+    bp: bpBayUtilization(branch.branch, branch.bpuRoMtd, workingDaysElapsed),
+    gsGrossProfitMtd: channelGrossProfit(branch.gusLabourMtd, branch.gusPartsMtd),
+    bpGrossProfitMtd: channelGrossProfit(branch.bpuLabourMtd, branch.bpuPartsMtd),
+    gsGrossProfitPerRo: grossProfitPerRo(branch.gusLabourMtd, branch.gusPartsMtd, branch.gusRoMtd),
+    bpGrossProfitPerRo: grossProfitPerRo(branch.bpuLabourMtd, branch.bpuPartsMtd, branch.bpuRoMtd),
+    combinedGrossProfitMtd: branch.profitMtd,
+    blendedGrossProfitPerRo: branch.profitMtd !== null && totalRo !== null && totalRo !== 0 ? branch.profitMtd / totalRo : null,
+    scrapRevenueMtd: branch.scrapRevenueMtd,
+    usedOilRevenueMtd: branch.usedOilRevenueMtd,
+    totalRevenueMtd: branch.totalRevenueStreamMtd,
   };
 }

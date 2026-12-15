@@ -1,10 +1,12 @@
 import type { BranchView } from "@/lib/branch-view-data";
 import type { CloseSaPeriodTotals } from "@/lib/close-sa-analytics/aggregate";
 import type { IncentiveSlabTargets } from "@/lib/incentive-slabs/store";
+import { buildBranchProductivityRow } from "@/lib/profit-economics";
 import { SaAnalyticsSections } from "@/components/sa-analytics-sections";
 import { DateSelect } from "../date-select";
 import { IncentiveSlabIndicator } from "../incentive-slab-indicator";
 import { BranchOverviewBody } from "./branch-overview-body";
+import { BranchProductivitySection } from "./branch-productivity-section";
 
 function asOf(uploadedAt: string): string {
   return new Date(uploadedAt).toLocaleString("en-IN", {
@@ -99,7 +101,12 @@ export function BranchAccountPage({
       </div>
       <div className="mt-4">
         {view ? (
-          <BranchOverviewBody view={view} date={date} />
+          <>
+            <BranchOverviewBody view={view} date={date} />
+            <div className="mt-4">
+              <BranchProductivitySection row={buildBranchProductivityRow(view.report, view.workingDays.elapsed)} />
+            </div>
+          </>
         ) : (
           <div className="rounded-lg border border-dashed border-border-strong bg-surface p-6 text-sm text-fg-subtle">
             No data for {branch} on {date} yet.

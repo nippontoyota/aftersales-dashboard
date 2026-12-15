@@ -1,12 +1,14 @@
 import type { RegionRevenueView, RegionMetricBlock, RegionBranchRow, RegionMetricStatus } from "@/lib/region-revenue-data";
 import type { BranchReport } from "@/lib/report";
 import { formatCompactCurrency, formatNumber, formatPercent } from "@/lib/format";
+import { REGIONS } from "@/lib/regions";
 import { eyebrow } from "@/lib/ui";
 import { tglossText } from "@/components/tgloss-text";
 import { DraftWarning } from "@/components/draft-warning";
 import { BranchDetailModal } from "./branch-detail-modal";
 import { DateSelect } from "./date-select";
 import { IncentiveSlabIndicator } from "./incentive-slab-indicator";
+import { RegionProductivityTable } from "./region-productivity-table";
 
 const STATUS_LABEL: Record<RegionMetricStatus, string> = { achieved: "Achieved", onTrack: "On Track", behind: "Behind", unknown: "—" };
 const STATUS_CHIP: Record<RegionMetricStatus, string> = {
@@ -138,6 +140,12 @@ export function RegionRevenueDashboard({
 }) {
   const branchReportByCode = new Map(branchReports.map((b) => [b.branch, b]));
   const todayHeader = daysSincePrevious === null || daysSincePrevious === 1 ? "Today" : `Last ${daysSincePrevious}d`;
+  // Only a true Central/South/North regional manager gets the company-wide
+  // Productivity per Bay + Gross Profit table (2026-12-15, at the user's
+  // request) — a region label that isn't one of REGIONS' own keys (e.g. the
+  // kl_cluster role's "Kollam") isn't a regional manager account, so it's
+  // left out rather than guessing a branch subset for it.
+  const ownRegion = regionName in REGIONS ? (regionName as keyof typeof REGIONS) : null;
   const regionTotalLabel = `${regionName} Rgn`;
   const totalColumn: RegionBranchRow = {
     branch: regionTotalLabel,
@@ -307,6 +315,10 @@ export function RegionRevenueDashboard({
           </tbody>
         </table>
       </div>
+
+      {ownRegion ? (
+        <RegionProductivityTable branchReports={branchReports} workingDaysElapsed={view.workingDays.elapsed} ownRegion={ownRegion} />
+      ) : null}
     </div>
   );
 }
