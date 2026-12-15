@@ -2177,3 +2177,63 @@ create table if not exists ce_amc_bulk_apply_log (
   created_at  timestamptz  not null default now()
 );
 create index if not exists ce_amc_bulk_apply_log_run_idx on ce_amc_bulk_apply_log (uploaded_by, created_at desc);
+
+-- BillDesk bill sync (2026-12-15, at the user's request) — bill-level data
+-- pulled from BillDesk, a separate live app (its own Supabase project,
+-- ixbbsccnwumfplcjmtrj) where staff upload every bill PDF as it's raised.
+-- This gives same-day visibility ahead of the CTDMS/BA Tool pipeline, which
+-- lags a day or more (confirmed: job card GSJ26-15767 appeared in BillDesk
+-- the same day it was billed, a day before it would reach raw_upload_rows).
+--
+-- One row per BillDesk bill, keyed by BillDesk's own bill id — the sync is a
+-- manual/on-demand pull (no cron yet) that upserts only new/changed bills.
+-- The PDF itself is never copied here: BillDesk retains it permanently in
+-- its own Storage, so we only keep a path back to it for traceability.
+--
+-- branch_code is resolved on BillDesk's side via
+-- uploaded_by -> profiles.branch_id -> branches.code, and is null for
+-- "branchless" accounts (super_admin / legacy / test) — never defaulted to
+-- a guess. job_card_reference is NOT globally unique across branches (the
+-- same sequence number recurs independently per branch) and, for the
+-- Accessories invoice template, is a bare numeric Repair Order number on a
+-- completely separate numbering scheme from the GSJ/BPJ-prefixed service
+-- and body-paint job cards — any join to raw_upload_rows must be scoped by
+-- (branch_code, job_card_reference) at minimum, never job_card_reference
+-- alone, and never across document_type.
+--
+-- labour_amount/parts_amount/total_amount come from our own PDF parse
+-- (see lib/pdf/billdesk-extract.ts) of the "Charges" block (or "Parts
+-- Total"/"Labour Total" for the Accessories template); total_amount_paise
+-- is carried straight from BillDesk's own bills.amount_paise, unparsed, as
+-- an independent cross-check against our parsed total. parse_status
+-- defaults to 'needs_review' — a row only becomes 'ok' once the parser
+-- actually confirms it found the expected block; nothing is ever silently
+-- defaulted to 0 or guessed.
+create table if not exists billdesk_bills (
+  billdesk_bill_id    uuid        primary key,          -- BillDesk's bills.id; our de-dup/idempotency key
+  billdesk_upload_id   uuid        not null,             -- BillDesk's uploads.id (the source PDF this bill came from)
+  branch_code          text,                             -- null = branchless BillDesk account, not an error
+  job_card_reference   text,                             -- raw, as BillDesk stored it; null for AMC/Smiles (no job-card field on that doc type)
+  invoice_reference    text,
+  invoice_date         date,
+  customer_name        text,
+  vehicle_no           text,                             -- BillDesk's vehicle_no_display, kept as-is (not re-normalized)
+  vin                  text,
+  document_type        text        not null
+                        check (document_type in ('service', 'accessories', 'amc', 'body_paint', 'unknown')),
+  labour_amount        numeric,                          -- parsed from the bill PDF; null if not parsed
+  parts_amount         numeric,                          -- parsed from the bill PDF; null if not parsed
+  total_amount         numeric,                          -- parsed Labour+Parts total from the PDF's own "Total"/"G.Total" line
+  total_amount_paise   bigint,                            -- BillDesk's own bills.amount_paise, unparsed, for cross-checking the parse
+  parse_status         text        not null default 'needs_review'
+                        check (parse_status in ('ok', 'needs_review')),
+  parse_notes          text,                             -- why it needed review, e.g. "no Charges block found"
+  source_pdf_storage_path text     not null,              -- BillDesk's uploads.storage_path (bills bucket, ixbbsccnwumfplcjmtrj) — traceability only, PDF is not copied here
+  synced_at            timestamptz not null              -- when our sync pulled/parsed this row
+);
+create index if not exists idx_billdesk_bills_branch_invoice_date
+  on billdesk_bills (branch_code, invoice_date);
+create index if not exists idx_billdesk_bills_branch_job_card
+  on billdesk_bills (branch_code, job_card_reference);
+create index if not exists idx_billdesk_bills_parse_status
+  on billdesk_bills (parse_status);
