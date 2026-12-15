@@ -122,12 +122,15 @@ export function VpBayUtilizationSection({
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-l-2 border-border-strong bg-surface-2/70 py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">GS ROs</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">GS Util%</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">GS Profit/RO</th>
+                  <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">GS Gross Profit %</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">GS Rev/RO</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-l-2 border-border-strong bg-surface-2/70 py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">BP ROs</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">BP Util%</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">BP Profit/RO</th>
+                  <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">BP Gross Profit %</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">BP Rev/RO</th>
                   <th className="sticky top-0 z-10 whitespace-nowrap border-b border-l-2 border-border-strong bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">Blended Rev/RO</th>
+                  <th className="sticky top-0 z-10 whitespace-nowrap border-b border-border bg-surface py-2 px-3 text-right text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-faint">Blended Gross Profit %</th>
                 </tr>
               </thead>
               <tbody>
@@ -158,6 +161,7 @@ function BranchRow({ row }: { row: VpBranchUtilRow }) {
         {row.gs ? formatPercent(row.gs.utilizationPct) : "—"}
       </td>
       <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-fg-subtle">{formatCompactCurrency(row.gsProfitPerRo)}</td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-fg-subtle">{formatPercent(row.gsGrossProfitPct)}</td>
       <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-fg-subtle">{formatCompactCurrency(row.gsRevenuePerRo)}</td>
       <td className="whitespace-nowrap border-l-2 border-border-strong px-3 py-1.5 text-right tabular-nums text-fg-subtle">
         {row.bp ? formatCompact(row.bp.actualRoMtd) : "—"}
@@ -166,10 +170,12 @@ function BranchRow({ row }: { row: VpBranchUtilRow }) {
         {row.bp ? formatPercent(row.bp.utilizationPct) : "—"}
       </td>
       <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-fg-subtle">{formatCompactCurrency(row.bpProfitPerRo)}</td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-fg-subtle">{formatPercent(row.bpGrossProfitPct)}</td>
       <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-fg-subtle">{formatCompactCurrency(row.bpRevenuePerRo)}</td>
       <td className="whitespace-nowrap border-l-2 border-border-strong px-3 py-1.5 text-right tabular-nums text-fg-subtle">
         {formatCompactCurrency(row.blendedRevenuePerRo)}
       </td>
+      <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-fg-subtle">{formatPercent(row.blendedGrossProfitPct)}</td>
     </tr>
   );
 }

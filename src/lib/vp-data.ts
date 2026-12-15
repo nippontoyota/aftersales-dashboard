@@ -62,6 +62,14 @@ export type VpBranchUtilRow = {
   gsRevenuePerRo: number | null;
   bpRevenuePerRo: number | null;
   blendedRevenuePerRo: number | null;
+  /** Gross Profit ÷ Revenue for this channel — profitPerRo ÷ revenuePerRo
+   * (the RO denominator cancels), so this can never drift from the
+   * Profit/RO and Rev/RO columns already shown (2026-12-15, the VP's own
+   * request — "if you can show the gross profit percentage in this same
+   * line"). Null whenever either side is null or revenuePerRo is 0. */
+  gsGrossProfitPct: number | null;
+  bpGrossProfitPct: number | null;
+  blendedGrossProfitPct: number | null;
 };
 
 /**
@@ -202,6 +210,14 @@ function perCar(amount: number | null, ro: number | null): number | null {
   return amount / ro;
 }
 
+/** Gross Profit ÷ Revenue from the already-computed per-RO figures — see
+ * VpBranchUtilRow's gsGrossProfitPct doc comment for why this is derived
+ * this way rather than from raw Labour/Parts fields. */
+function grossProfitPct(profitPerRo: number | null, revenuePerRo: number | null): number | null {
+  if (profitPerRo === null || revenuePerRo === null || revenuePerRo === 0) return null;
+  return profitPerRo / revenuePerRo;
+}
+
 /** Sums one BPU field (Parts MTD, Labour MTD, or RO MTD) across branches on
  * one side of the Body & Paint-only split. Mirrors sumField's null
  * convention (aggregate.ts): null only if not a single branch in this half
@@ -280,21 +296,30 @@ function buildScopeMetrics(
  * numbers (not a HeroSummary), so they work identically at single-branch
  * scope as they do summed across a region/group. */
 function buildBranchUtilRow(branch: BranchReport, workingDaysElapsed: number): VpBranchUtilRow {
+  const gsProfitPerRo = grossProfitPerRo(branch.gusLabourMtd, branch.gusPartsMtd, branch.gusRoMtd);
+  const bpProfitPerRo = grossProfitPerRo(branch.bpuLabourMtd, branch.bpuPartsMtd, branch.bpuRoMtd);
+  const blendedProfitPerRo =
+    branch.profitMtd !== null && branch.gusRoMtd !== null && branch.bpuRoMtd !== null && branch.gusRoMtd + branch.bpuRoMtd !== 0
+      ? branch.profitMtd / (branch.gusRoMtd + branch.bpuRoMtd)
+      : null;
+  const gsRevenuePerRo = revenuePerRo(branch.gusLabourMtd, branch.gusPartsMtd, branch.gusRoMtd);
+  const bpRevenuePerRo = revenuePerRo(branch.bpuLabourMtd, branch.bpuPartsMtd, branch.bpuRoMtd);
+  const blendedRevenuePerRo = branch.blendedRevenuePerRoMtd;
   return {
     branch: branch.branch,
     revenueMtd: branch.totalRevenueStreamMtd,
     profitMtd: branch.profitMtd,
     gs: GS_BAYS[branch.branch] ? gsBayUtilization(branch.branch, branch.gusRoMtd, workingDaysElapsed) : null,
     bp: BP_BAYS[branch.branch] ? bpBayUtilization(branch.branch, branch.bpuRoMtd, workingDaysElapsed) : null,
-    gsProfitPerRo: grossProfitPerRo(branch.gusLabourMtd, branch.gusPartsMtd, branch.gusRoMtd),
-    bpProfitPerRo: grossProfitPerRo(branch.bpuLabourMtd, branch.bpuPartsMtd, branch.bpuRoMtd),
-    blendedProfitPerRo:
-      branch.profitMtd !== null && branch.gusRoMtd !== null && branch.bpuRoMtd !== null && branch.gusRoMtd + branch.bpuRoMtd !== 0
-        ? branch.profitMtd / (branch.gusRoMtd + branch.bpuRoMtd)
-        : null,
-    gsRevenuePerRo: revenuePerRo(branch.gusLabourMtd, branch.gusPartsMtd, branch.gusRoMtd),
-    bpRevenuePerRo: revenuePerRo(branch.bpuLabourMtd, branch.bpuPartsMtd, branch.bpuRoMtd),
-    blendedRevenuePerRo: branch.blendedRevenuePerRoMtd,
+    gsProfitPerRo,
+    bpProfitPerRo,
+    blendedProfitPerRo,
+    gsRevenuePerRo,
+    bpRevenuePerRo,
+    blendedRevenuePerRo,
+    gsGrossProfitPct: grossProfitPct(gsProfitPerRo, gsRevenuePerRo),
+    bpGrossProfitPct: grossProfitPct(bpProfitPerRo, bpRevenuePerRo),
+    blendedGrossProfitPct: grossProfitPct(blendedProfitPerRo, blendedRevenuePerRo),
   };
 }
 
