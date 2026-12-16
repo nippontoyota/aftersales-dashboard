@@ -137,6 +137,7 @@ export function BillDeskBillsClient({
             <tr className="border-b border-border-subtle text-left text-fg-subtle">
               {showBranchColumn && <th className="px-3 py-2 font-medium">Branch</th>}
               <th className="px-3 py-2 font-medium">Invoice Date</th>
+              <th className="px-3 py-2 font-medium">Invoice No.</th>
               <th className="px-3 py-2 font-medium">Job Card</th>
               <th className="px-3 py-2 font-medium">Type</th>
               <th className="px-3 py-2 font-medium text-right">Labour</th>
@@ -154,6 +155,7 @@ export function BillDeskBillsClient({
               >
                 {showBranchColumn && <td className="px-3 py-2 text-fg">{b.branchCode ?? "—"}</td>}
                 <td className="px-3 py-2 text-fg">{formatDate(b.invoiceDate)}</td>
+                <td className="px-3 py-2 text-fg">{b.invoiceReference ?? "—"}</td>
                 <td className="px-3 py-2 text-fg">{b.jobCardReference ?? "—"}</td>
                 <td className="px-3 py-2 text-fg">{DOCUMENT_TYPE_LABEL[b.documentType]}</td>
                 <td className="px-3 py-2 text-right text-fg">{rs(b.labourAmount)}</td>
