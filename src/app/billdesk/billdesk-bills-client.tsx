@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 
-type BillDeskDocumentType = "service" | "accessories" | "amc" | "body_paint" | "unknown";
+type BillDeskDocumentType = "service" | "accessories" | "amc" | "body_paint" | "parts_counter_sale" | "unknown";
 type BillDeskParseStatus = "ok" | "needs_review";
 
 type BillDeskBillRow = {
@@ -26,6 +26,7 @@ const DOCUMENT_TYPE_LABEL: Record<BillDeskDocumentType, string> = {
   accessories: "Accessories",
   amc: "AMC",
   body_paint: "Body & Paint",
+  parts_counter_sale: "Parts Counter Sale",
   unknown: "Unknown",
 };
 

@@ -2220,7 +2220,10 @@ create table if not exists billdesk_bills (
   vehicle_no           text,                             -- BillDesk's vehicle_no_display, kept as-is (not re-normalized)
   vin                  text,
   document_type        text        not null
-                        check (document_type in ('service', 'accessories', 'amc', 'body_paint', 'unknown')),
+                        -- 'parts_counter_sale' added 2026-12-16: a wholesale
+                        -- parts sale to another dealer/garage, no job card at
+                        -- all — see extract.ts's classifyDocumentType.
+                        check (document_type in ('service', 'accessories', 'amc', 'body_paint', 'parts_counter_sale', 'unknown')),
   labour_amount        numeric,                          -- parsed from the bill PDF; null if not parsed
   parts_amount         numeric,                          -- parsed from the bill PDF; null if not parsed
   total_amount         numeric,                          -- parsed Labour+Parts total from the PDF's own "Total"/"G.Total" line

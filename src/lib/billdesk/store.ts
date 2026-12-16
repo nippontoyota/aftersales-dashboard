@@ -1,6 +1,6 @@
 import { pool } from "../db";
 
-export type BillDeskDocumentType = "service" | "accessories" | "amc" | "body_paint" | "unknown";
+export type BillDeskDocumentType = "service" | "accessories" | "amc" | "body_paint" | "parts_counter_sale" | "unknown";
 export type BillDeskParseStatus = "ok" | "needs_review";
 
 export type BillDeskBillRow = {

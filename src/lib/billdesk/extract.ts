@@ -37,6 +37,16 @@ import { PDFParse } from "pdf-parse";
  *    equals the sum of its line items' "Amt incl Tax" column — verified
  *    against real samples), so they're read directly with no GST math.
  *
+ * 3. Parts counter sale — a wholesale spares sale to another dealer/garage
+ *    (confirmed on one real sample, branch MV01A, 2026-12-16: "Bill To: Car
+ *    Care Autos", invoice no. prefix "AK.."), not linked to any job card at
+ *    all. Reuses template 1's GST-rate-division math (same "Central/State
+ *    GST for Parts" line wording) — Labour is always 0 on this template,
+ *    since there's no labour component to a parts-only wholesale sale.
+ *    Identified by the literal "COUNTER SALE" remark TKM's DMS prints on
+ *    this document type (next to the cashier's name) — not seen on any
+ *    other template, and distinct enough to trust from a single sample.
+ *
  * Every template ends with a single clean total anchor: `G.Total <amt>`
  * for templates 1, or `Total Parts and Labour <amt>` for template 2 (its
  * "G.Total" label, when present, refers to the same figure). That anchor is
@@ -44,7 +54,7 @@ import { PDFParse } from "pdf-parse";
  * the source of the split itself, since it's a sum we can't decompose.
  */
 
-export type BillDeskDocumentType = "service" | "accessories" | "amc" | "body_paint" | "unknown";
+export type BillDeskDocumentType = "service" | "accessories" | "amc" | "body_paint" | "parts_counter_sale" | "unknown";
 
 export type BillDeskExtractResult = {
   documentType: BillDeskDocumentType;
@@ -182,6 +192,7 @@ function classifyDocumentType(text: string): BillDeskDocumentType {
   if (/Repair\s*Type\s*:?/i.test(text) || /Estimate\s*No\.?/i.test(text)) return "body_paint";
   if (/AMC\s*SALES\s*PACKAGE/i.test(text) || /Smiles\s*Sales\s*Invoice/i.test(text) || /AMC\s*Service\s*Note/i.test(text)) return "amc";
   if (/Labour\s*charges/i.test(text) || /Parts\s*charges/i.test(text)) return "service";
+  if (/COUNTER\s*SALE/i.test(text)) return "parts_counter_sale";
   return "unknown";
 }
 
