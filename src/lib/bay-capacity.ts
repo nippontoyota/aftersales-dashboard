@@ -16,16 +16,21 @@
  *
  * CO01A's GS bay count corrected from 24 to 19 (2026-12-11, user-confirmed —
  * company-wide GS bays is now 159).
+ *
+ * 2026-12-16 refresh from HQ's "Bay details checked on 16122026" workbook:
+ * KY01A's GS bays 12→11 and BP bays 12→11; KL01A's GS bays 10→11; KT01B's
+ * BP bays 11→10; TR01C's BP bays 12→11. Company-wide totals unchanged
+ * (GS 159, BP 175).
  */
 
 export const GS_BAYS: Readonly<Record<string, number>> = {
   CO01A: 19,
   CO01B: 20,
   IR01A: 5,
-  KL01A: 10,
+  KL01A: 11,
   KT01A: 10,
   KT01B: 11,
-  KY01A: 12,
+  KY01A: 11,
   MV01A: 8,
   PH01A: 5,
   TI01A: 17,
@@ -44,8 +49,8 @@ export const BP_BAYS: Readonly<Record<string, number>> = {
   KL01A: 4,
   KL01B: 17,
   KT01A: 9,
-  KT01B: 11,
-  KY01A: 12,
+  KT01B: 10,
+  KY01A: 11,
   MV01A: 7,
   PH01A: 5,
   TI01A: 21,
@@ -54,7 +59,7 @@ export const BP_BAYS: Readonly<Record<string, number>> = {
   TL01A: 5,
   TR01A: 3,
   TR01B: 14,
-  TR01C: 12,
+  TR01C: 11,
 };
 
 /** GUS jobs per GS bay per working day — flat across every branch, per the workbook.
