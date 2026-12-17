@@ -69,27 +69,35 @@ export function amcUrgencyBucket(row: { pastExpiryCount: number; overdueCount: n
   return "upcoming";
 }
 
-export type AmcMileageSource = "dms" | "manual";
+export type AmcMileageSource = "dms" | "manual" | "visit_log";
 export type AmcMileageReading = { mileage: number; date: string; source: AmcMileageSource };
 
-/** Merges the DMS-derived mileage/date (ce_leads' N chain) with a manual
- * "serviced elsewhere" correction (2026-12-10, at the user's request — see
- * amc_lead_workflow's manual_mileage* columns), same "most recent date
- * wins" precedence as ce/rules.ts's mergeCeServiceTimeline. A manual
- * correction exists specifically to catch a service visit at another
- * dealer that ce_leads never saw, so whichever reading is newer is always
- * the truer picture of the vehicle's current mileage — not necessarily
- * the manual one every time (the DMS chain keeps updating too). Null when
- * neither side has a usable reading. */
+/** Merges the DMS-derived mileage/date (ce_leads' N chain), the manual
+ * "serviced elsewhere" correction (2026-12-10 — amc_lead_workflow's
+ * manual_mileage* columns), and the latest row of the per-visit Service
+ * Info log (2026-12-17 — amc_service_visits; kept running alongside the
+ * manual correction rather than replacing it, at the user's request), same
+ * "most recent date wins" precedence as ce/rules.ts's
+ * mergeCeServiceTimeline. Each of the three sources exists to catch a
+ * service visit the other two might have missed, so whichever reading is
+ * newest is always the truer picture of the vehicle's current mileage —
+ * ties broken by mileage (odometers don't go backward). Null when none of
+ * the three has a usable reading. */
 export function mergeAmcMileage(
   dmsMileage: number | null, dmsDate: string | null,
   manualMileage: number | null, manualDate: string | null,
+  visitMileage: number | null = null, visitDate: string | null = null,
 ): AmcMileageReading | null {
-  const dms: AmcMileageReading | null = dmsMileage !== null && dmsDate ? { mileage: dmsMileage, date: dmsDate, source: "dms" } : null;
-  const manual: AmcMileageReading | null = manualMileage !== null && manualDate ? { mileage: manualMileage, date: manualDate, source: "manual" } : null;
-  if (!dms) return manual;
-  if (!manual) return dms;
-  return manual.date >= dms.date ? manual : dms;
+  const candidates: AmcMileageReading[] = [];
+  if (dmsMileage !== null && dmsDate) candidates.push({ mileage: dmsMileage, date: dmsDate, source: "dms" });
+  if (manualMileage !== null && manualDate) candidates.push({ mileage: manualMileage, date: manualDate, source: "manual" });
+  if (visitMileage !== null && visitDate) candidates.push({ mileage: visitMileage, date: visitDate, source: "visit_log" });
+  if (candidates.length === 0) return null;
+  return candidates.reduce((best, candidate) => {
+    if (candidate.date > best.date) return candidate;
+    if (candidate.date < best.date) return best;
+    return candidate.mileage > best.mileage ? candidate : best;
+  });
 }
 
 export function amcMilestoneDueDate(input: {

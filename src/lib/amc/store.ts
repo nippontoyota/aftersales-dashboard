@@ -61,14 +61,24 @@ async function dueSummaryByContract(contractIds: string[]): Promise<Map<string, 
     n_report_date: string | null;
     manual_mileage: string | null;
     manual_mileage_date: string | null;
+    visit_mileage: string | null;
+    visit_date: string | null;
   }>(
     `select c.id as amc_contract_id, c.purchase_date::text, c.expiry_date::text, m.milestone_km,
             l.n_mileage, l.n_report_date::text,
-            w.manual_mileage, w.manual_mileage_date::text
+            w.manual_mileage, w.manual_mileage_date::text,
+            sv.mileage_km as visit_mileage, sv.service_date as visit_date
      from amc_pm_milestones m
      join amc_contracts c on c.id = m.amc_contract_id
      join amc_lead_workflow w on w.amc_contract_id = c.id
      left join ce_leads l on l.vin = c.vin
+     left join lateral (
+       select v.mileage_km, v.service_date::text as service_date
+       from amc_service_visits v
+       where v.amc_contract_id = c.id and v.mileage_km is not null
+       order by v.service_date desc, v.mileage_km desc, v.id desc
+       limit 1
+     ) sv on true
      where m.amc_contract_id = any($1::bigint[]) and m.status = 'pending'`,
     [contractIds],
   );
@@ -78,6 +88,7 @@ async function dueSummaryByContract(contractIds: string[]): Promise<Map<string, 
     const reading = mergeAmcMileage(
       row.n_mileage === null ? null : Number(row.n_mileage), row.n_report_date,
       row.manual_mileage === null ? null : Number(row.manual_mileage), row.manual_mileage_date,
+      row.visit_mileage === null ? null : Number(row.visit_mileage), row.visit_date,
     );
     const due = amcMilestoneDueDate({
       purchaseDate: row.purchase_date,
@@ -251,18 +262,41 @@ export type AmcLeadActivityItem = {
   createdAt: string;
 };
 
-export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDetail; activity: AmcLeadActivityItem[] } | null> {
-  const [leadResult, milestoneResult, activityResult] = await Promise.all([
+export type AmcServiceVisitVisited = "came_in" | "went_elsewhere" | "skipped";
+
+export type AmcServiceVisitItem = {
+  id: string;
+  serviceDate: string;
+  mileageKm: number | null;
+  visited: AmcServiceVisitVisited;
+  dealerName: string | null;
+  milestoneKm: number | null;
+  note: string | null;
+  source: "branch" | "ce";
+  recordedBy: string;
+  recordedAt: string;
+};
+
+export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDetail; activity: AmcLeadActivityItem[]; serviceVisits: AmcServiceVisitItem[] } | null> {
+  const [leadResult, milestoneResult, activityResult, visitsResult] = await Promise.all([
     pool.query(
       `select c.id as contract_id, c.amc_sale_id, c.vin, c.dealer_code, c.dealer_name, c.customer_name, c.model,
               c.purchase_date::text, c.expiry_date::text, c.amount_paid, c.amount_utilized,
               l.contact_number, l.n_mileage, l.n_report_date::text,
               w.status, w.next_follow_up_date::text, w.attempt_count, w.assigned_to,
               w.manual_mileage, w.manual_mileage_date::text, w.manual_mileage_note,
-              w.manual_mileage_recorded_by, w.manual_mileage_recorded_at
+              w.manual_mileage_recorded_by, w.manual_mileage_recorded_at,
+              sv.mileage_km as visit_mileage, sv.service_date as visit_date
        from amc_contracts c
        join amc_lead_workflow w on w.amc_contract_id = c.id
        left join ce_leads l on l.vin = c.vin
+       left join lateral (
+         select v.mileage_km, v.service_date::text as service_date
+         from amc_service_visits v
+         where v.amc_contract_id = c.id and v.mileage_km is not null
+         order by v.service_date desc, v.mileage_km desc, v.id desc
+         limit 1
+       ) sv on true
        where c.id = $1`,
       [contractId],
     ),
@@ -271,13 +305,18 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
       [contractId],
     ),
     pool.query("select * from amc_lead_activity where amc_contract_id = $1 order by created_at desc, id desc", [contractId]),
+    pool.query("select * from amc_service_visits where amc_contract_id = $1 order by service_date desc, id desc", [contractId]),
   ]);
   const row = leadResult.rows[0];
   if (!row) return null;
 
   const manualMileage = row.manual_mileage === null ? null : Number(row.manual_mileage);
   const manualMileageDate: string | null = row.manual_mileage_date;
-  const reading = mergeAmcMileage(row.n_mileage === null ? null : Number(row.n_mileage), row.n_report_date, manualMileage, manualMileageDate);
+  const reading = mergeAmcMileage(
+    row.n_mileage === null ? null : Number(row.n_mileage), row.n_report_date,
+    manualMileage, manualMileageDate,
+    row.visit_mileage === null ? null : Number(row.visit_mileage), row.visit_date,
+  );
   const currentMileage = reading?.mileage ?? null;
   const currentMileageDate = reading?.date ?? null;
   const milestones: AmcMilestoneDetail[] = milestoneResult.rows.map((m) => {
@@ -328,7 +367,75 @@ export async function loadAmcLead(contractId: string): Promise<{ lead: AmcLeadDe
       author: item.author,
       createdAt: new Date(item.created_at).toISOString(),
     })),
+    serviceVisits: visitsResult.rows.map((v) => ({
+      id: String(v.id),
+      serviceDate: dateOnly(v.service_date),
+      mileageKm: v.mileage_km === null ? null : Number(v.mileage_km),
+      visited: v.visited,
+      dealerName: v.dealer_name,
+      milestoneKm: v.milestone_km === null ? null : Number(v.milestone_km),
+      note: v.note,
+      source: v.source,
+      recordedBy: v.recorded_by,
+      recordedAt: new Date(v.recorded_at).toISOString(),
+    })),
   };
+}
+
+/** The per-visit Service Info log's save action (2026-12-17, at the user's
+ * request) — append-only, kept alongside (not replacing) recordAmcManual
+ * Mileage, same dealer-scope guard. mileage_km is required unless
+ * visited is 'skipped' (nothing to log an odometer reading for if the
+ * customer never went anywhere) — see db/schema.sql's amc_service_visits
+ * comment. Nothing to recompute/cascade here either — same reasoning as
+ * recordAmcManualMileage, mergeAmcMileage just picks it up on the next
+ * read if it's the newest reading. */
+export async function recordAmcServiceVisit(input: {
+  contractId: string;
+  serviceDate: string;
+  mileageKm: number | null;
+  visited: AmcServiceVisitVisited;
+  dealerName: string | null;
+  milestoneKm: number | null;
+  note: string | null;
+  source: "branch" | "ce";
+  username: string;
+  requireAssignedTo?: string;
+  requireDealerCode?: string;
+}) {
+  if (input.visited !== "skipped") {
+    if (input.mileageKm === null || !Number.isFinite(input.mileageKm) || input.mileageKm < 0) throw new Error("Enter a valid mileage.");
+  }
+  if (input.note && input.note.length > 500) throw new Error("Keep the note to 500 characters or fewer.");
+  if (input.visited === "went_elsewhere" && !input.dealerName?.trim()) throw new Error("Enter where the service was done.");
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const current = await client.query<{ assigned_to: string | null; dealer_code: string }>(
+      `select w.assigned_to, c.dealer_code
+       from amc_lead_workflow w join amc_contracts c on c.id = w.amc_contract_id
+       where w.amc_contract_id = $1 for update of w`,
+      [input.contractId],
+    );
+    if (!current.rows[0]) throw new Error("Lead not found.");
+    if (input.requireAssignedTo && current.rows[0].assigned_to !== input.requireAssignedTo) throw new Error("This lead isn't assigned to you.");
+    if (input.requireDealerCode && current.rows[0].dealer_code !== input.requireDealerCode) throw new Error("This lead isn't at your dealership.");
+    await client.query(
+      `insert into amc_service_visits
+       (amc_contract_id, service_date, mileage_km, visited, dealer_name, milestone_km, note, source, recorded_by)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        input.contractId, input.serviceDate, input.visited === "skipped" ? null : input.mileageKm, input.visited,
+        input.dealerName?.trim() || null, input.milestoneKm, input.note?.trim() || null, input.source, input.username,
+      ],
+    );
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 /** Mirrors updateConquestLead exactly (same deriveCeCallUpdate state

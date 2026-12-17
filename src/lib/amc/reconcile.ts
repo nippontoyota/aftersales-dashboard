@@ -51,6 +51,27 @@ export const RECONCILE_AMC_MILESTONES_FAST_SQL = `
   returning m.id
 `;
 
+// Same idea as the fast tier above, against the per-visit Service Info log
+// (2026-12-17, at the user's request) instead of ce_leads: a branch-logged
+// "came in" or "went elsewhere" visit at or past a milestone's km is just
+// as much evidence the service happened as a DMS-seen mileage is, so it
+// should flip the milestone the same way — otherwise a branch's own entry
+// would correct the due-date projection (via mergeAmcMileage) while
+// leaving that milestone stuck on "pending/overdue", contradicting what
+// the branch just recorded. Run alongside the other two tiers — see
+// scripts/import-amc.mjs and scripts/reconcile-amc-service-history.mjs.
+export const RECONCILE_AMC_MILESTONES_FROM_VISIT_LOG_SQL = `
+  update amc_pm_milestones m
+  set status = 'completed', reconciled_at = now()
+  from amc_contracts c
+  join amc_service_visits v on v.amc_contract_id = c.id
+  where m.amc_contract_id = c.id
+    and m.status = 'pending'
+    and v.mileage_km is not null
+    and m.milestone_km <= v.mileage_km
+  returning m.id
+`;
+
 export const RECONCILE_AMC_MILESTONES_FULL_HISTORY_SQL = `
   with amc_vins as (
     select distinct vin from amc_contracts

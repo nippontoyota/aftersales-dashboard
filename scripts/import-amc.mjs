@@ -4,7 +4,7 @@ import path from "node:path";
 import pg from "pg";
 import "./load-env.mjs";
 import { parseAmcWorkbook } from "../src/lib/amc/parse.ts";
-import { RECONCILE_AMC_MILESTONES_FAST_SQL, RECONCILE_AMC_MILESTONES_FULL_HISTORY_SQL } from "../src/lib/amc/reconcile.ts";
+import { RECONCILE_AMC_MILESTONES_FAST_SQL, RECONCILE_AMC_MILESTONES_FROM_VISIT_LOG_SQL, RECONCILE_AMC_MILESTONES_FULL_HISTORY_SQL } from "../src/lib/amc/reconcile.ts";
 
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
@@ -131,6 +131,7 @@ try {
     // long tail) — see src/lib/amc/reconcile.ts.
     const reconciledFast = await client.query(RECONCILE_AMC_MILESTONES_FAST_SQL);
     const reconciledFullHistory = await client.query(RECONCILE_AMC_MILESTONES_FULL_HISTORY_SQL);
+    const reconciledFromVisitLog = await client.query(RECONCILE_AMC_MILESTONES_FROM_VISIT_LOG_SQL);
 
     const after = await client.query(`
       select
@@ -158,6 +159,7 @@ try {
       pendingMilestones: result.pending_milestones,
       reconciledViaLatestMileage: reconciledFast.rowCount,
       reconciledViaFullHistory: reconciledFullHistory.rowCount,
+      reconciledViaVisitLog: reconciledFromVisitLog.rowCount,
     });
     if (!apply) console.log("No changes committed. Re-run with --apply after reviewing these numbers.");
   }

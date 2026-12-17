@@ -2146,6 +2146,33 @@ alter table amc_lead_workflow add column if not exists manual_mileage_note text;
 alter table amc_lead_workflow add column if not exists manual_mileage_recorded_by text references admins(username);
 alter table amc_lead_workflow add column if not exists manual_mileage_recorded_at timestamptz;
 
+-- Per-visit Service Info log (2026-12-17, at the user's request) — an
+-- append-only history of actual service visits a branch/CE agent learns
+-- about, alongside (not replacing, confirmed with the user) the single-
+-- value manual_mileage* correction above. Lets a branch record not just a
+-- corrected mileage but what happened: came in, went to another dealer, or
+-- confirmed skipped, plus which milestone/service it was for. The latest
+-- row here (by service_date, ties broken by mileage_km) is merged into
+-- mergeAmcMileage as a third mileage source alongside ce_leads and
+-- manual_mileage — see src/lib/amc/rules.ts. mileage_km is nullable only
+-- because a 'skipped' entry (confirmed the customer did NOT go anywhere)
+-- has no odometer reading to log; the save action requires it for
+-- 'came_in'/'went_elsewhere'.
+create table if not exists amc_service_visits (
+  id bigint generated always as identity primary key,
+  amc_contract_id bigint not null references amc_contracts(id) on delete cascade,
+  service_date date not null,
+  mileage_km numeric check (mileage_km >= 0),
+  visited text not null check (visited in ('came_in', 'went_elsewhere', 'skipped')),
+  dealer_name text,
+  milestone_km numeric,
+  note text,
+  source text not null check (source in ('branch', 'ce')),
+  recorded_by text not null references admins(username),
+  recorded_at timestamptz not null default now()
+);
+create index if not exists amc_service_visits_contract_idx on amc_service_visits (amc_contract_id, service_date desc, id desc);
+
 create table if not exists amc_lead_activity (
   id bigint generated always as identity primary key,
   amc_contract_id bigint not null references amc_contracts(id),
@@ -2177,6 +2204,278 @@ create table if not exists ce_amc_bulk_apply_log (
   created_at  timestamptz  not null default now()
 );
 create index if not exists ce_amc_bulk_apply_log_run_idx on ce_amc_bulk_apply_log (uploaded_by, created_at desc);
+
+-- ============================================================================
+-- Customer Loyalty Program — Phase 1 schema (2026-12-12, at the user's
+-- request): points earned on service billing/referrals/insurance, redeemed
+-- only in person by staff. A separate customer-facing portal (mobile number
+-- + password auth) sits alongside this app's existing staff/admin login;
+-- all `loyalty_*` tables below are new and additive, sharing this same
+-- database, but with their own identity model — distinct from admins'
+-- branch-code scoping and from ce_leads/amc_contracts/bp_referrals, which
+-- are lead-tracking tables, not a resolved customer/vehicle identity graph.
+--
+-- Table naming follows this file's existing per-feature prefix convention
+-- (bp_referral_, ce_, amc_, n9_) — everything here is `loyalty_`.
+--
+-- Phase 1 scope: schema + points engine (earning, lot-level expiry,
+-- reversal/clawback) + a bare customer portal (balance + ledger) + minimal
+-- admin (manual adjustment, staff-mediated redemption). Deferred to a later
+-- phase: tiers' multiplier effects on crossing, staff-awarded flat
+-- categories, offers, the TopServ unmatched-record review queue, and the
+-- full admin dashboard. loyalty_tiers/loyalty_rewards are included now
+-- because redemption (phase 1) needs a tier/cap to redeem against, even
+-- though the tier *engine* (computing which tier a customer is in) and
+-- offers CRUD are not.
+--
+-- Open question, NOT resolved by this schema: which upload source actually
+-- feeds loyalty_transactions. None of this app's existing upload shapes
+-- cleanly provide "invoice-level eligible amount, resolved to a customer,
+-- with vehicle identity" in one place (checked 2026-12-12): service_info has
+-- VIN but no customer/amount; ssrv089 has an invoice number but only
+-- line-level amounts and no customer/vehicle; part_sale has CustomerName +
+-- BillNo + per-line NetAmnt (closest) but no mobile number or VIN/reg;
+-- scom205/ba_tool are pure branch aggregates. loyalty_transactions is kept
+-- source-agnostic (source_system/external_reference) so this can be
+-- resolved later without a schema change — do not assume part_sale is "the"
+-- source without a separate decision.
+--
+-- Also NOT resolved here: seeding loyalty_dealers.branch_code. Must be
+-- populated from this app's own verified distinct branch list (see
+-- feedback_verify_branch_list_dont_guess) — never pattern-completed.
+
+-- One row per physical showroom. branch_code must match this dealer
+-- network's own branch coding already used throughout this app (e.g.
+-- 'CO01B') — reuses the same codes, not a new scheme, so loyalty data joins
+-- cleanly against everything else here.
+create table if not exists loyalty_dealers (
+  branch_code text primary key,
+  name        text not null,
+  location    text,
+  status      text not null default 'active' check (status in ('active', 'inactive'))
+);
+
+-- A resolved real-world customer. Deliberately separate from ce_leads/
+-- amc_contracts/bp_referrals (those are lead-tracking rows, not a durable
+-- identity) — dedup/identity-resolution quality here is only as good as
+-- whatever process creates these rows; this table does not itself dedup.
+create table if not exists loyalty_customers (
+  id                       bigserial    primary key,
+  name                     text         not null,
+  mobile_number            text,
+  alternate_mobile_number  text,
+  whatsapp_number          text,
+  home_dealer_id           text         references loyalty_dealers(branch_code),
+  status                   text         not null default 'active' check (status in ('active', 'inactive')),
+  created_at               timestamptz  not null default now(),
+  updated_at               timestamptz  not null default now()
+);
+create index if not exists loyalty_customers_mobile_idx on loyalty_customers (mobile_number);
+
+create table if not exists loyalty_vehicles (
+  id               bigserial    primary key,
+  customer_id      bigint       not null references loyalty_customers(id),
+  vin              text,
+  registration_no  text,
+  created_at       timestamptz  not null default now()
+);
+create unique index if not exists loyalty_vehicles_vin_idx on loyalty_vehicles (vin) where vin is not null;
+create index if not exists loyalty_vehicles_registration_idx on loyalty_vehicles (registration_no);
+create index if not exists loyalty_vehicles_customer_idx on loyalty_vehicles (customer_id);
+
+-- Customer-portal login identity (mobile number + customer-chosen
+-- password), separate from this app's `admins` table/session entirely.
+-- match_status tracks signup resolution against loyalty_customers: exact
+-- mobile match -> 'matched', no match -> 'new_customer' (auto-created),
+-- ambiguous -> 'pending_review' (customer can still use the portal while
+-- queued — see the loyalty doc's signup flow).
+create table if not exists loyalty_customer_accounts (
+  id             bigserial    primary key,
+  customer_id    bigint       references loyalty_customers(id),
+  mobile_number  text         not null,
+  password_hash  text         not null,
+  salt           text         not null,
+  match_status   text         not null check (match_status in ('matched', 'new_customer', 'pending_review')),
+  created_at     timestamptz  not null default now(),
+  last_login_at  timestamptz
+);
+create unique index if not exists loyalty_customer_accounts_mobile_idx on loyalty_customer_accounts (mobile_number);
+
+-- Versioned, data-driven earning rules — changing a rate or adding a
+-- category is a data insert, never a code change. rule_kind='rate' uses
+-- rate_divisor (floor(eligible_amount / rate_divisor), confirmed ₹100 = 1
+-- point on service billing); rule_kind='flat' uses flat_points (the six
+-- staff-awarded categories, deferred past phase 1 but the rule shape
+-- already supports them).
+create table if not exists loyalty_rules (
+  id               bigserial    primary key,
+  event_type       text         not null,
+  department       text,
+  category         text,
+  rule_kind        text         not null check (rule_kind in ('rate', 'flat')),
+  rate_divisor     numeric,
+  flat_points      integer,
+  effective_from   date         not null,
+  effective_to     date,
+  is_active        boolean      not null default true,
+  created_at       timestamptz  not null default now(),
+  constraint loyalty_rules_kind_fields_check check (
+    (rule_kind = 'rate' and rate_divisor is not null and flat_points is null) or
+    (rule_kind = 'flat' and flat_points is not null and rate_divisor is null)
+  )
+);
+create index if not exists loyalty_rules_event_type_idx on loyalty_rules (event_type, effective_from desc);
+
+-- Silver/Gold/Platinum. The tier *engine* (rolling-12-month qualification
+-- evaluation) is phase 2; this table exists in phase 1 only so redemption
+-- can check loyalty_rewards.eligible_tier.
+create table if not exists loyalty_tiers (
+  id                       bigserial  primary key,
+  name                     text       not null unique,
+  annual_spend_threshold   numeric    not null,
+  multiplier               numeric    not null default 1,
+  sort_order               integer    not null
+);
+
+-- One row per billable event (e.g. a service invoice). Idempotent on
+-- (source_system, external_reference) regardless of what populates it —
+-- see the open question noted at the top of this block.
+create table if not exists loyalty_transactions (
+  id                   bigserial    primary key,
+  source_system        text         not null,
+  external_reference   text         not null,
+  customer_id          bigint       references loyalty_customers(id),
+  vehicle_id           bigint       references loyalty_vehicles(id),
+  dealer_branch_code   text         references loyalty_dealers(branch_code),
+  invoice_date         date         not null,
+  eligible_amount      numeric      not null,
+  department           text,
+  category             text,
+  status               text         not null default 'resolved' check (status in ('resolved', 'pending_review')),
+  created_at           timestamptz  not null default now()
+);
+create unique index if not exists loyalty_transactions_source_ref_idx on loyalty_transactions (source_system, external_reference);
+create index if not exists loyalty_transactions_customer_idx on loyalty_transactions (customer_id, invoice_date desc);
+
+-- One row per earning event, own issued_at/expires_at for lot-level expiry
+-- (24 months from issuance, confirmed). FIFO consumption by expiry date is
+-- done via atomic DB functions (see loyalty-engine migration, not this
+-- schema file) so two concurrent redemptions can never double-spend a lot.
+create table if not exists loyalty_points_lots (
+  id                  bigserial    primary key,
+  customer_id         bigint       not null references loyalty_customers(id),
+  transaction_id      bigint       references loyalty_transactions(id),
+  points_issued       integer      not null,
+  points_remaining    integer      not null check (points_remaining >= 0),
+  issued_at           timestamptz  not null default now(),
+  expires_at          timestamptz  not null
+);
+create index if not exists loyalty_points_lots_customer_idx on loyalty_points_lots (customer_id, expires_at);
+
+-- Append-only, the single source of truth for every point movement. A
+-- customer's balance is always a derived sum over this table, never a
+-- directly-decremented column anywhere.
+create table if not exists loyalty_points_ledger (
+  id              bigserial    primary key,
+  customer_id     bigint       not null references loyalty_customers(id),
+  movement_type   text         not null check (movement_type in ('earning', 'redemption', 'expiry', 'adjustment', 'reversal')),
+  points          integer      not null,
+  lot_id          bigint       references loyalty_points_lots(id),
+  transaction_id  bigint       references loyalty_transactions(id),
+  reference       text,
+  reason          text,
+  created_by      text         references admins(username),
+  created_at      timestamptz  not null default now()
+);
+create index if not exists loyalty_points_ledger_customer_idx on loyalty_points_ledger (customer_id, created_at desc);
+
+-- Redemption categories (not a product catalog). Redemption itself (100%
+-- staff-mediated, 1 point = ₹1, category-capped, never exceeding the
+-- customer's actual available balance) is phase 1 admin-side logic against
+-- this table; CRUD/offers management UI is phase 2.
+create table if not exists loyalty_rewards (
+  id             bigserial    primary key,
+  name           text         not null,
+  description    text,
+  point_cap      integer,
+  eligible_tier  text         references loyalty_tiers(name),
+  status         text         not null default 'active' check (status in ('active', 'inactive')),
+  created_at     timestamptz  not null default now()
+);
+
+-- Every admin-consequential action: actor, action, entity, before/after,
+-- reason. Append-only.
+create table if not exists loyalty_audit_logs (
+  id           bigserial    primary key,
+  actor        text         not null references admins(username),
+  action       text         not null,
+  entity_type  text         not null,
+  entity_id    text,
+  before       jsonb,
+  after        jsonb,
+  reason       text,
+  created_at   timestamptz  not null default now()
+);
+create index if not exists loyalty_audit_logs_entity_idx on loyalty_audit_logs (entity_type, entity_id);
+create index if not exists loyalty_audit_logs_created_idx on loyalty_audit_logs (created_at desc);
+
+-- Typed config store distinguishing real confirmed business decisions from
+-- placeholder defaults. is_confirmed=false rows below are the loyalty doc's
+-- "still open" items — surfaced as data, not silently assumed as code.
+create table if not exists loyalty_system_configuration (
+  key          text         primary key,
+  value        jsonb        not null,
+  value_type   text         not null check (value_type in ('string', 'number', 'boolean', 'json')),
+  is_confirmed boolean      not null default false,
+  description  text,
+  updated_at   timestamptz  not null default now()
+);
+insert into loyalty_system_configuration (key, value, value_type, is_confirmed, description) values
+  ('earn_rate_divisor', '100', 'number', true, 'Rs spent per 1 point earned on service billing (floor division)'),
+  ('point_expiry_months', '24', 'number', true, 'Months from issuance until a points lot expires, lot-level'),
+  ('tier_qualification_window_months', '12', 'number', true, 'Rolling months from today used for tier threshold comparison (not a fixed calendar year)'),
+  ('redemption_point_value_rupees', '1', 'number', true, 'Rupees redeemed per 1 point, no minimum floor'),
+  ('rounding_policy', '"floor"', 'string', false, 'Floor, never round up -- stated safe default, not independently confirmed by the business beyond "this is fine for now"'),
+  ('max_redemptions_per_week', 'null', 'number', false, 'Proposed cap of 2 redemption items per week -- explicitly deferred, not enforced anywhere'),
+  ('unmatched_department_fallback_strategy', '"single_hardcoded_per_branch"', 'string', false, 'Department/category defaulting for TopServ records with no department field -- a placeholder, not derived from real data'),
+  ('tier_crossing_multiplier_rule', '"existing_tier_at_transaction_time"', 'string', false, 'Which tier''s multiplier applies to a tier-crossing transaction -- implemented one way, flagged as worth revisiting')
+on conflict (key) do nothing;
+
+-- New loyalty admin roles, additive to the existing admins_role_check/
+-- admins_role_scope_consistency pattern. Mirrors the loyalty doc's RBAC:
+-- loyalty_super_admin/loyalty_view_only are company-wide (full/read-only);
+-- loyalty_sales_counter/loyalty_utrust/loyalty_insurance are narrow
+-- award-only roles (server-side confined to their own fixed flat-point
+-- categories once the award pages exist); loyalty_branch_operator reuses
+-- this table's existing `branch` column exactly like bp_manager does, so
+-- branch scoping is re-derived from the admin's own identity server-side,
+-- never trusted from client input.
+alter table admins drop constraint if exists admins_role_check;
+alter table admins add constraint admins_role_check
+  check (role in ('hq', 'branch', 'regional', 'vp_service', 'ceo', 'accounts', 'hq_viewer', 'bp_manager', 'bp_ho', 'ce', 'kl_cluster', 'ce_head', 'ce_agent', 'automation', 'loyalty_super_admin', 'loyalty_view_only', 'loyalty_sales_counter', 'loyalty_utrust', 'loyalty_insurance', 'loyalty_branch_operator'));
+alter table admins drop constraint if exists admins_role_scope_consistency;
+alter table admins add constraint admins_role_scope_consistency check (
+  (role = 'branch'                 and branch is not null and region is null) or
+  (role = 'hq'                     and branch is null     and region is null) or
+  (role = 'regional'               and branch is null     and region in ('North', 'Central', 'South')) or
+  (role = 'vp_service'             and branch is null     and region is null) or
+  (role = 'ceo'                    and branch is null     and region is null) or
+  (role = 'accounts'               and branch is null     and region is null) or
+  (role = 'hq_viewer'              and branch is null     and region is null) or
+  (role = 'bp_manager'             and branch is not null and region is null) or
+  (role = 'bp_ho'                  and branch is null     and region is null) or
+  (role = 'ce'                     and branch is null     and region is null) or
+  (role = 'kl_cluster'             and branch is null     and region is null) or
+  (role = 'ce_head'                and branch is null     and region is null) or
+  (role = 'ce_agent'               and branch is null     and region is null) or
+  (role = 'automation'             and branch is null     and region is null) or
+  (role = 'loyalty_super_admin'    and branch is null     and region is null) or
+  (role = 'loyalty_view_only'      and branch is null     and region is null) or
+  (role = 'loyalty_sales_counter'  and branch is null     and region is null) or
+  (role = 'loyalty_utrust'         and branch is null     and region is null) or
+  (role = 'loyalty_insurance'      and branch is null     and region is null) or
+  (role = 'loyalty_branch_operator' and branch is not null and region is null)
+);
 
 -- BillDesk bill sync (2026-12-15, at the user's request) — bill-level data
 -- pulled from BillDesk, a separate live app (its own Supabase project,

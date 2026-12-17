@@ -5,12 +5,14 @@ import { adminIdentityLabel } from "@/lib/admin-store";
 import { getCurrentAdmin } from "@/lib/auth";
 import { loadNavState } from "@/lib/dashboard-data";
 import { callStatusLabel, formatCeDate, formatCeDateTime } from "@/lib/ce/rules";
-import { loadAmcLead, type AmcLeadActivityItem, type AmcLeadDetail } from "@/lib/amc/store";
+import { loadAmcLead, type AmcLeadActivityItem, type AmcLeadDetail, type AmcServiceVisitItem } from "@/lib/amc/store";
 import { loadReportHolidaySet } from "@/lib/report-holidays/store";
+import { REGIONS } from "@/lib/regions";
 import { CeShell } from "../../ce-shell";
 import { ContactLink } from "../../contact-link";
 import { UpdateForm } from "./update-form";
 import { ManualMileageForm } from "./manual-mileage-form";
+import { ServiceVisitForm } from "./service-visit-form";
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return <div><dt className="text-[10px] font-semibold uppercase tracking-wide text-fg-faint">{label}</dt><dd className="mt-1 text-sm text-fg">{value || "—"}</dd></div>;
@@ -29,7 +31,33 @@ function MilestoneBadge({ status, reconciledAt, isOverdueByUsage, pastExpiry }: 
   return <span className="rounded-full bg-info-soft px-2 py-0.5 text-[10px] font-semibold text-info">Upcoming</span>;
 }
 
-function LeadDetailBody({ lead, activity, canEdit, showAssignee, holidays, backHref, backLabel }: { lead: AmcLeadDetail; activity: AmcLeadActivityItem[]; canEdit: boolean; showAssignee: boolean; holidays: string[]; backHref: string; backLabel: string }) {
+function visitedLabel(visited: AmcServiceVisitItem["visited"]): string {
+  if (visited === "came_in") return "Came in to us";
+  if (visited === "went_elsewhere") return "Went elsewhere";
+  return "Confirmed — didn't go";
+}
+
+function ServiceVisitHistory({ visits }: { visits: AmcServiceVisitItem[] }) {
+  if (visits.length === 0) return <p className="mt-3 text-xs text-fg-faint">No service visits logged yet.</p>;
+  return (
+    <ol className="mt-4 space-y-3 border-l border-border pl-4">
+      {visits.map((v) => (
+        <li key={v.id}>
+          <div className="text-xs font-medium text-fg">
+            {visitedLabel(v.visited)}
+            {v.mileageKm !== null ? ` · ${v.mileageKm.toLocaleString("en-IN")} km` : ""}
+            {v.dealerName ? ` · ${v.dealerName}` : ""}
+            {v.milestoneKm !== null ? ` · for ${v.milestoneKm.toLocaleString("en-IN")} km service` : ""}
+          </div>
+          {v.note ? <p className="mt-1 whitespace-pre-wrap text-sm text-fg-muted">{v.note}</p> : null}
+          <div className="mt-1 text-[10px] text-fg-faint">{formatCeDate(v.serviceDate)} · logged by {v.recordedBy} ({v.source === "branch" ? "branch" : "CE"}) on {formatCeDateTime(v.recordedAt)}</div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function LeadDetailBody({ lead, activity, serviceVisits, canEdit, showAssignee, holidays, backHref, backLabel }: { lead: AmcLeadDetail; activity: AmcLeadActivityItem[]; serviceVisits: AmcServiceVisitItem[]; canEdit: boolean; showAssignee: boolean; holidays: string[]; backHref: string; backLabel: string }) {
   const pendingMilestones = lead.milestones.filter((m) => m.status === "pending");
   const completedMilestones = lead.milestones.filter((m) => m.status === "completed");
 
@@ -106,6 +134,13 @@ function LeadDetailBody({ lead, activity, canEdit, showAssignee, holidays, backH
               </table>
             </div>
           </section>
+
+          <section className="rounded-lg border border-border bg-surface p-5 shadow-card">
+            <h2 className="text-sm font-semibold text-fg">Service Info</h2>
+            <p className="mt-1 text-xs text-fg-faint">What actually happened at each visit — came in, went to another dealer, or confirmed skipped — plus the odometer reading. Feeds the mileage used above and the milestone schedule below, independently of the mileage correction in the CE workflow panel.</p>
+            {canEdit ? <ServiceVisitForm contractId={lead.contractId} /> : null}
+            <ServiceVisitHistory visits={serviceVisits} />
+          </section>
         </div>
 
         <aside className="space-y-4">
@@ -148,13 +183,16 @@ function LeadDetailBody({ lead, activity, canEdit, showAssignee, holidays, backH
 export default async function CeAmcLeadPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ from?: string }> }) {
   const admin = await getCurrentAdmin();
   if (!admin) redirect("/login");
-  if (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "hq" && admin.role !== "branch") redirect("/");
+  if (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "hq" && admin.role !== "branch" && admin.role !== "regional") redirect("/");
   const { id } = await params;
   const data = await loadAmcLead(id);
   if (!data) notFound();
-  const { lead, activity } = data;
+  const { lead, activity, serviceVisits } = data;
   if (admin.role === "ce_agent" && lead.assignedTo !== admin.username) notFound();
   if (admin.role === "branch" && lead.dealerCode !== admin.branch) notFound();
+  // Read-only, scoped to their own region's dealers (2026-12-17, at the
+  // user's request) — same region check as /ce/amc's list.
+  if (admin.role === "regional" && !(REGIONS[admin.region] as readonly string[]).includes(lead.dealerCode)) notFound();
 
   const canEdit = admin.role === "ce_head" || admin.role === "ce_agent" || admin.role === "branch";
   const holidays = canEdit ? [...(await loadReportHolidaySet())] : [];
@@ -176,7 +214,7 @@ export default async function CeAmcLeadPage({ params, searchParams }: { params: 
         dashboardLabel={nav.dashboardLabel}
         identity={adminIdentityLabel(admin)}
       >
-        <LeadDetailBody lead={lead} activity={activity} canEdit={canEdit} showAssignee={false} holidays={holidays} backHref={backHref} backLabel="AMC Reminders" />
+        <LeadDetailBody lead={lead} activity={activity} serviceVisits={serviceVisits} canEdit={canEdit} showAssignee={false} holidays={holidays} backHref={backHref} backLabel="AMC Reminders" />
       </AppShell>
     );
   }
@@ -186,7 +224,7 @@ export default async function CeAmcLeadPage({ params, searchParams }: { params: 
 
   return (
     <CeShell admin={admin} current="amc">
-      <LeadDetailBody lead={lead} activity={activity} canEdit={canEdit} showAssignee={admin.role === "ce_head" || admin.role === "hq"} holidays={holidays} backHref={backHref} backLabel={backLabel} />
+      <LeadDetailBody lead={lead} activity={activity} serviceVisits={serviceVisits} canEdit={canEdit} showAssignee={admin.role === "ce_head" || admin.role === "hq"} holidays={holidays} backHref={backHref} backLabel={backLabel} />
     </CeShell>
   );
 }

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getCurrentAdmin } from "@/lib/auth";
 import { CE_STATUSES, formatCeDate, indiaDate, type CeStatus } from "@/lib/ce/rules";
 import { loadAmcLeadPage, type AmcUrgencyFilter } from "@/lib/amc/store";
+import { REGIONS } from "@/lib/regions";
 import { CeShell } from "../ce-shell";
 import { FilterBar, MultiSelectFilter } from "../filter-bar";
 import { ContactLink } from "../contact-link";
@@ -69,15 +70,22 @@ function UrgencyBadge({ overdueCount, pastExpiryCount, upcomingCount }: { overdu
 export default async function CeAmcPage({ searchParams }: { searchParams: Promise<Params> }) {
   const admin = await getCurrentAdmin();
   if (!admin) redirect("/login");
-  if (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "hq") redirect("/");
+  if (admin.role !== "ce_head" && admin.role !== "ce_agent" && admin.role !== "hq" && admin.role !== "regional") redirect("/");
   const canAssign = admin.role === "ce_head";
   const canEditCalls = admin.role === "ce_head" || admin.role === "ce_agent";
   const showAssignedTo = admin.role === "ce_head" || admin.role === "hq";
   const assignedTo = admin.role === "ce_agent" ? admin.username : undefined;
+  // Read-only, scoped to their own region's dealers (2026-12-17, at the
+  // user's request) — same dealer_code = any(...) filter loadAmcLeadPage
+  // already supports for the "Allocated dealer" picker, just forced here
+  // rather than left to the query string, so a regional account can't
+  // widen it by hand.
+  const regionDealers: readonly string[] | null = admin.role === "regional" ? REGIONS[admin.region] : null;
 
   const raw = await searchParams;
   const query = one(raw.q)?.trim().slice(0, 100) || undefined;
-  const dealers = many(raw.dealer);
+  const requestedDealers = many(raw.dealer);
+  const dealers = regionDealers ? (requestedDealers.length ? requestedDealers.filter((d) => regionDealers.includes(d)) : [...regionDealers]) : requestedDealers;
   const statuses = many(raw.status).filter((item): item is CeStatus => AMC_STATUSES.includes(item as CeStatus));
   const urgency = many(raw.urgency).filter((item): item is AmcUrgencyFilter => URGENCY_OPTIONS.some((o) => o.value === item));
   const page = Math.max(1, Number.parseInt(one(raw.page) ?? "1", 10) || 1);
