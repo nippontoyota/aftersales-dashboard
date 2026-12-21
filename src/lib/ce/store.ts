@@ -241,15 +241,23 @@ export async function loadCeLeadPage(options: {
   page?: number;
 }) {
   const values: unknown[] = [options.today, options.active];
-  const where = ["l.active = $2"];
+  // Split off from `where`: every condition except the age-category one,
+  // so the hot/warm/cold hero-card counts below can reuse it (reflecting
+  // month/year/search/dealer/status/follow-up filters, like the list does)
+  // without the category filter it's otherwise there to compute a
+  // breakdown of (fixed 2026-12-21 — counts used to ignore every filter
+  // except `active`, so e.g. a month filter changed the table but left
+  // the hero cards showing company-wide totals).
+  const countsWhere = ["l.active = $2"];
   if (options.assignedTo) {
     values.push(options.assignedTo);
-    where.push(`w.assigned_to = $${values.length}`);
+    countsWhere.push(`w.assigned_to = $${values.length}`);
   }
   if (options.query) {
     values.push(`%${options.query}%`);
-    where.push(`(l.vin ilike $${values.length} or concat_ws(' ', l.customer_first_name, l.customer_family_name) ilike $${values.length} or l.contact_number ilike $${values.length} or l.vehicle_model ilike $${values.length})`);
+    countsWhere.push(`(l.vin ilike $${values.length} or concat_ws(' ', l.customer_first_name, l.customer_family_name) ilike $${values.length} or l.contact_number ilike $${values.length} or l.vehicle_model ilike $${values.length})`);
   }
+  const where = [...countsWhere];
   if (options.categories?.length) {
     const ranges = { hot: "between 0 and 364", warm: "between 365 and 730", cold: ">= 731" } as const;
     where.push(`(${options.categories.map((category) => `($1::date - l.n_report_date) ${ranges[category]}`).join(" or ")})`);
@@ -257,10 +265,12 @@ export async function loadCeLeadPage(options: {
   if (options.statuses?.length) {
     values.push(options.statuses);
     where.push(`w.status = any($${values.length}::text[])`);
+    countsWhere.push(`w.status = any($${values.length}::text[])`);
   }
   if (options.dealers?.length) {
     values.push(options.dealers);
     where.push(`l.allocated_dealer = any($${values.length}::text[])`);
+    countsWhere.push(`l.allocated_dealer = any($${values.length}::text[])`);
   }
   if (options.followUps?.length) {
     // 'Appointment booked' excluded alongside the terminal statuses
@@ -273,17 +283,23 @@ export async function loadCeLeadPage(options: {
       upcoming: "(w.next_follow_up_date > $1::date and w.status not in ('Converted', 'Vehicle sold', 'Serviced elsewhere', 'Not interested', 'Unreachable', 'Appointment booked'))",
       none: "w.next_follow_up_date is null",
     } as const;
-    where.push(`(${options.followUps.map((filter) => followUps[filter]).join(" or ")})`);
+    const followUpClause = `(${options.followUps.map((filter) => followUps[filter]).join(" or ")})`;
+    where.push(followUpClause);
+    countsWhere.push(followUpClause);
   }
   if (options.month) {
     values.push(options.month);
     where.push(`extract(month from l.n_report_date)::int = $${values.length}`);
+    countsWhere.push(`extract(month from l.n_report_date)::int = $${values.length}`);
   }
   if (options.year) {
     values.push(options.year);
     where.push(`extract(year from l.n_report_date)::int = $${values.length}`);
+    countsWhere.push(`extract(year from l.n_report_date)::int = $${values.length}`);
   }
   const clause = where.join(" and ");
+  const countsClause = countsWhere.join(" and ");
+  const needsWorkflowJoinForCounts = Boolean(options.assignedTo || options.statuses?.length || options.followUps?.length);
   const page = Math.max(1, options.page ?? 1);
   const limit = 50;
   const filterValues = [...values];
@@ -301,11 +317,12 @@ export async function loadCeLeadPage(options: {
       values,
     ),
     pool.query<{ hot: string; warm: string; cold: string }>(
-      `select count(*) filter (where ($1::date - n_report_date) between 0 and 364) hot,
-        count(*) filter (where ($1::date - n_report_date) between 365 and 730) warm,
-        count(*) filter (where ($1::date - n_report_date) >= 731) cold
-       from ce_leads where active`,
-      [options.today],
+      `select count(*) filter (where ($1::date - l.n_report_date) between 0 and 364) hot,
+        count(*) filter (where ($1::date - l.n_report_date) between 365 and 730) warm,
+        count(*) filter (where ($1::date - l.n_report_date) >= 731) cold
+       from ce_leads l ${needsWorkflowJoinForCounts ? "join ce_lead_workflow w using (vin)" : ""}
+       where ${countsClause}`,
+      filterValues,
     ),
     loadLatestCeImport(),
     pool.query<{ count: string }>(`select count(*) from ce_leads l join ce_lead_workflow w using (vin) where $1::date is not null and ${clause}`, filterValues),
