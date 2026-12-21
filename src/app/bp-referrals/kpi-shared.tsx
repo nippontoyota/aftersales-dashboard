@@ -6,11 +6,14 @@
  * 2026-11-27 so the branch view's hero cards reuse the exact same visuals
  * instead of a second copy. */
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { control, eyebrow } from "@/lib/ui";
 import { branchName } from "@/lib/branch-names";
 import type { BpmQueueReferral } from "./bpm-queue-client";
 import { AssignBranchForm, HoTransferControl } from "./bp-ho-controls";
+import { getReferralActivityAction } from "./bpm-actions";
+import type { ActivityRow } from "@/lib/bp-referrals/store";
+import { followUpStageLabel } from "@/lib/bp-referrals/followup-stages";
 
 export function fmt(ts: Date | string | null): string {
   if (!ts) return "—";
@@ -187,9 +190,240 @@ export function Lightbox({ url, onClose }: { url: string; onClose: () => void })
   );
 }
 
+const ACTIVITY_LABEL: Record<ActivityRow["activityType"], string> = {
+  not_connected: "Not connected",
+  call_outcome: "Call outcome",
+  follow_up: "Follow-up",
+  ro_entered: "RO entered",
+  lost: "Lost",
+  payment_type_change: "Payment type changed",
+  details_filled: "Details added",
+  reg_no_corrected: "Reg no corrected",
+  self_arrived: "Self arrived",
+};
+
+/** The same audit trail the branch's own detail modal shows — every
+ * bp_manager/bp_ho/hq viewer can read it (see getReferralActivityAction's
+ * own doc comment). */
+function ActivityHistory({ referralId }: { referralId: number }) {
+  const [rows, setRows] = useState<ActivityRow[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getReferralActivityAction(referralId).then((r) => {
+      if (!cancelled) setRows(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [referralId]);
+
+  if (rows === null) return <p className="text-xs text-fg-faint">Loading history…</p>;
+  if (rows.length === 0) return <p className="text-xs text-fg-faint">No actions logged yet.</p>;
+
+  return (
+    <ul className="space-y-2.5">
+      {rows.map((a) => (
+        <li key={a.id} className="rounded-md border border-border-subtle bg-surface-2/50 p-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 font-semibold text-fg">
+              {ACTIVITY_LABEL[a.activityType]}
+              {a.followUpStage ? (
+                <span className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-text">
+                  {followUpStageLabel(a.followUpStage) ?? a.followUpStage}
+                </span>
+              ) : null}
+            </span>
+            <span className="text-fg-faint">{fmt(a.performedAt)}</span>
+          </div>
+          <p className="mt-1 whitespace-pre-wrap text-fg-muted">{a.remark}</p>
+          <p className="mt-1 text-[10px] text-fg-faint">by {a.performedBy}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Read-only version of the branch's own detail modal (bpm-queue-client.tsx)
+ * — same fields and History section, minus every call/follow-up/RO/payment
+ * action button, which stay bp_manager-only (see requireBpManager in
+ * bpm-actions.ts). Gives BP HO/HQ the same case-detail view a branch already
+ * gets when they click a row, just without the write controls (2026-12-21,
+ * at the user's request). */
+export function ReferralDetailModal({ referral, onClose }: { referral: BpmQueueReferral; onClose: () => void }) {
+  const r = referral;
+  const status = classify(r);
+  const showOutcome = status !== "pending" && status !== "not_connected" && status !== "dropped";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-border bg-surface p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-fg">{r.referring_employee_name ?? "—"}</h2>
+            <p className="text-xs text-fg-faint">
+              ID: {r.referring_employee_id ?? "—"} · {r.referring_employee_branch || "—"}
+              {r.referring_employee_dept ? ` · ${r.referring_employee_dept}` : ""}
+              {r.transferred_from ? ` · Transferred from ${branchName(r.transferred_from)}` : ""}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1 text-fg-faint hover:bg-surface-2">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
+              <path d="M3 3l10 10M13 3L3 13" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="mt-3 flex items-center gap-2">
+          <StatusBadge status={status} />
+          {r.assigned_branch ? (
+            <span className="text-xs text-fg-muted">
+              {branchName(r.assigned_branch)} ({r.assigned_branch})
+            </span>
+          ) : null}
+        </div>
+
+        {r.duplicate_of_id ? (
+          <div className="mt-3 rounded-md border border-warn/30 bg-warn-soft/60 px-3 py-2 text-xs text-warn">
+            <p className="font-semibold">Possible duplicate</p>
+            <p className="mt-0.5">
+              Same vehicle already referred by <span className="font-medium">{r.duplicate_of_employee_name ?? "—"}</span>
+              {r.duplicate_of_branch ? ` (${branchName(r.duplicate_of_branch)})` : ""} on {fmt(r.duplicate_of_submitted_at)}.
+            </p>
+            {r.duplicate_of_description ? <p className="mt-1 italic">Their description: &ldquo;{r.duplicate_of_description}&rdquo;</p> : null}
+            {r.description ? <p className="mt-1 italic">This one&rsquo;s description: &ldquo;{r.description}&rdquo;</p> : null}
+          </div>
+        ) : null}
+
+        <dl className="mt-4 space-y-2 text-sm">
+          <div className="flex justify-between gap-3">
+            <dt className="text-fg-faint">Customer phone</dt>
+            <dd className="font-semibold text-fg">{r.customer_phone ?? "—"}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-fg-faint">Vehicle reg</dt>
+            <dd className="font-mono text-fg">{r.vehicle_reg_no ?? "—"}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-fg-faint">Vehicle model</dt>
+            <dd className="font-semibold text-fg">{r.vehicle_model ?? "—"}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="text-fg-faint">Submitted</dt>
+            <dd className="text-fg-muted">{fmt(r.submitted_at)}</dd>
+          </div>
+          <div className="flex justify-between gap-3">
+            <dt className="shrink-0 text-fg-faint">Location</dt>
+            <dd className="text-right text-fg-muted">{r.location || "—"}</dd>
+          </div>
+          <div>
+            <dt className="text-fg-faint">Description</dt>
+            <dd className="mt-0.5 text-fg-muted">{r.description || "—"}</dd>
+          </div>
+        </dl>
+
+        {r.vehicle_image_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={`/api/bp-referrals/photo/${r.id}`}
+            alt="Vehicle"
+            loading="lazy"
+            className="mt-3 max-h-56 w-full rounded-md border border-border object-contain"
+          />
+        ) : null}
+
+        {showOutcome ? (
+          <div className="mt-4 space-y-1.5 border-t border-border-subtle pt-3 text-sm">
+            <div className="flex justify-between">
+              <span className="text-fg-faint">Genuine</span>
+              <span className="text-fg">{r.genuine === null ? "—" : r.genuine ? "Yes" : "No"}</span>
+            </div>
+            {r.estimate_amount != null ? (
+              <div className="flex justify-between">
+                <span className="text-fg-faint">Estimate</span>
+                <span className="text-fg">{inr(Number(r.estimate_amount))}</span>
+              </div>
+            ) : null}
+            {r.customer_interested !== null ? (
+              <div className="flex justify-between">
+                <span className="text-fg-faint">Interested</span>
+                <span className="text-fg">{r.customer_interested ? "Yes" : "No"}</span>
+              </div>
+            ) : null}
+            {r.not_interested_reason ? (
+              <div>
+                <span className="text-fg-faint">Reason not interested</span>
+                <p className="mt-0.5 text-fg">{r.not_interested_reason}</p>
+              </div>
+            ) : null}
+            {r.lost_reason ? (
+              <div>
+                <span className="text-fg-faint">Reason lost</span>
+                <p className="mt-0.5 text-fg">{r.lost_reason}</p>
+              </div>
+            ) : null}
+            {r.self_arrived_reason ? (
+              <div>
+                <span className="text-fg-faint">Self arrived</span>
+                <p className="mt-0.5 text-fg">{r.self_arrived_reason}</p>
+              </div>
+            ) : null}
+            {r.payment_type ? (
+              <div className="flex justify-between">
+                <span className="text-fg-faint">Payment type</span>
+                <span className="text-fg">{r.payment_type === "CP" ? "Customer paid" : "Insurance paid"}</span>
+              </div>
+            ) : null}
+            {r.handled_by ? (
+              <div className="flex justify-between">
+                <span className="text-fg-faint">Handled by</span>
+                <span className="text-fg">{r.handled_by}</span>
+              </div>
+            ) : null}
+            {r.bp_estimate_invoice_no ? (
+              <div className="flex justify-between">
+                <span className="text-fg-faint">BP Estimate Invoice</span>
+                <span className="font-mono text-fg">{r.bp_estimate_invoice_no}</span>
+              </div>
+            ) : null}
+            {r.matched_ro_no ? (
+              <div className="flex justify-between">
+                <span className="text-fg-faint">Matched RO</span>
+                <span className="font-mono text-fg">{r.matched_ro_no}</span>
+              </div>
+            ) : r.pending_ro_no ? (
+              <div className="flex justify-between">
+                <span className="text-fg-faint">RO entered (pending)</span>
+                <span className="font-mono text-fg">{r.pending_ro_no}</span>
+              </div>
+            ) : null}
+            <div className="flex justify-between">
+              <span className="text-fg-faint">Last contacted</span>
+              <span className="text-fg">{fmt(r.last_contacted_at)}</span>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="mt-4 border-t border-border-subtle pt-3">
+          <span className={eyebrow}>History</span>
+          <div className="mt-2">
+            <ActivityHistory referralId={r.id} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Shared referral-list table — same columns, same photo lightbox, used by
  * the main "All referrals" section, the KPI pop-up, and the branch hero's
- * needs-attention panels. */
+ * needs-attention panels. Rows are clickable (2026-12-21, at the user's
+ * request) — opens the same read-only detail/history view a branch already
+ * gets, for BP HO/HQ viewers who previously had no way to drill into a case
+ * from this table. */
 export function ReferralTable({
   rows,
   onPhotoClick,
@@ -199,8 +433,10 @@ export function ReferralTable({
   onPhotoClick: (id: number) => void;
   allBranchCodes: string[];
 }) {
+  const [selected, setSelected] = useState<BpmQueueReferral | null>(null);
   return (
     <div className="overflow-x-auto rounded-xl border border-border bg-surface shadow-sm">
+      {selected ? <ReferralDetailModal referral={selected} onClose={() => setSelected(null)} /> : null}
       <table className="min-w-full">
         <thead>
           <tr className="border-b border-border bg-surface-2">
@@ -227,7 +463,11 @@ export function ReferralTable({
             rows.map((r) => {
               const status = classify(r);
               return (
-                <tr key={r.id} className="transition-colors hover:bg-surface-2/50">
+                <tr
+                  key={r.id}
+                  onClick={() => setSelected(r)}
+                  className="cursor-pointer transition-colors hover:bg-surface-2/50"
+                >
                   <td className="whitespace-nowrap px-2 py-1.5 text-fg-muted">{fmt(r.submitted_at)}</td>
                   <td className="px-2 py-1.5">
                     <div className="font-medium text-fg">{r.referring_employee_name ?? "—"}</div>
@@ -237,7 +477,7 @@ export function ReferralTable({
                     </div>
                   </td>
                   <td className="whitespace-nowrap px-2 py-1.5 text-fg-muted">{r.referring_employee_dept ?? "—"}</td>
-                  <td className="whitespace-nowrap px-2 py-1.5 text-fg-muted">
+                  <td className="whitespace-nowrap px-2 py-1.5 text-fg-muted" onClick={(e) => e.stopPropagation()}>
                     {r.assigned_branch ? (
                       <>
                         {branchName(r.assigned_branch)} ({r.assigned_branch})
@@ -268,7 +508,7 @@ export function ReferralTable({
                   <td className="whitespace-nowrap px-2 py-1.5 font-mono text-xs text-fg">
                     {r.matched_ro_no ?? (r.pending_ro_no ? <span className="text-fg-faint">{r.pending_ro_no} (pending)</span> : "—")}
                   </td>
-                  <td className="px-2 py-1.5">
+                  <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
                     {r.vehicle_image_url ? (
                       <button
                         type="button"
