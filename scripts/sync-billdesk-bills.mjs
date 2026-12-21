@@ -149,14 +149,30 @@ try {
     let buffer = pdfCache.get(bill.billdesk_upload_id);
     if (!buffer) {
       const url = `${BILLDESK_URL}/storage/v1/object/${BILLDESK_BUCKET}/${bill.storage_path}`;
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${BILLDESK_KEY}`, apikey: BILLDESK_KEY },
-      });
-      if (!res.ok) {
-        console.log(`[${bill.billdesk_bill_id}] FAILED to download PDF (${res.status} ${res.statusText}) — skipping`);
-        continue;
+      // Intermittent dropped/truncated connections (seen as undici's
+      // ResponseContentLengthMismatchError) are a real but transient network
+      // issue, not a bad PDF — one retry before giving up on this bill,
+      // rather than letting it crash the whole run (confirmed: different
+      // bills fail on different runs, never the same one twice).
+      let buf = null;
+      for (let attempt = 1; attempt <= 2 && !buf; attempt++) {
+        try {
+          const res = await fetch(url, {
+            headers: { Authorization: `Bearer ${BILLDESK_KEY}`, apikey: BILLDESK_KEY },
+          });
+          if (!res.ok) {
+            console.log(`[${bill.billdesk_bill_id}] FAILED to download PDF (${res.status} ${res.statusText}) — skipping`);
+            break;
+          }
+          buf = Buffer.from(await res.arrayBuffer());
+        } catch (err) {
+          if (attempt === 2) {
+            console.log(`[${bill.billdesk_bill_id}] FAILED to download PDF (${err.message}) after retry — skipping`);
+          }
+        }
       }
-      buffer = Buffer.from(await res.arrayBuffer());
+      if (!buf) continue;
+      buffer = buf;
       pdfCache.set(bill.billdesk_upload_id, buffer);
     }
 
