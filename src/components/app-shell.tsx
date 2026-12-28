@@ -34,6 +34,9 @@ const NAV_ITEMS = [
   // unlike Branch Performance/Reports above (2026-11-21, at the user's
   // explicit request).
   { href: "/model-wise", label: "Model-wise", key: "model-wise" as const, requiresDashboard: true, companyWide: true, uploadOnly: false, regionalVisible: true, alwaysVisible: false },
+  // Santa's Jackpot offer leaderboard (2026-12-28) — the re-openable full
+  // view behind the once-a-day branch popup. HQ-side accounts and branches.
+  { href: "/offer-leaderboard", label: "Offer Leaderboard", key: "offer-leaderboard" as const, requiresDashboard: true, companyWide: true, uploadOnly: false, regionalVisible: true, alwaysVisible: false },
   // alwaysVisible: true — branch admins see their own bills and cancellations
   // regardless of whether the latest date is published (these pages are about
   // their own uploads, not the company-wide dashboard state).
@@ -293,6 +296,15 @@ function ModelWiseIcon() {
   );
 }
 
+function OfferLeaderboardIcon() {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
+      <path d="M6 3.5h8v4.5a4 4 0 0 1-8 0V3.5z" strokeLinejoin="round" />
+      <path d="M6 5H3.5v1A2.5 2.5 0 0 0 6 8.5M14 5h2.5v1A2.5 2.5 0 0 1 14 8.5M10 12v4M7 16.5h6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function SignOutIcon() {
   return (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-4 w-4" aria-hidden="true">
@@ -378,6 +390,7 @@ const ICONS: Record<NavKey, () => React.ReactElement> = {
   "region-set-targets": SetTargetsIcon,
   "region-sa-analytics": BranchesIcon,
   "model-wise": ModelWiseIcon,
+  "offer-leaderboard": OfferLeaderboardIcon,
   ce: ChatIcon,
 };
 

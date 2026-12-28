@@ -1,9 +1,16 @@
 "use server";
 
+import { listBranchCodes } from "@/lib/admin-store";
 import { getCurrentAdmin } from "@/lib/auth";
-import { getOfferLeaderboard, OFFER_END_DATE, type OfferLeaderboardRow } from "@/lib/vas-offer-leaderboard/compute";
+import { getOfferDataThrough, getOfferLeaderboard, OFFER_END_DATE, type OfferLeaderboardRow } from "@/lib/vas-offer-leaderboard/compute";
 
-export type OfferLeaderboardResult = { show: boolean; viewerBranch: string; rows: OfferLeaderboardRow[] };
+export type OfferLeaderboardResult = {
+  show: boolean;
+  viewerBranch: string;
+  branches: string[];
+  dataThrough: string | null;
+  rows: OfferLeaderboardRow[];
+};
 
 /** Today in IST, YYYY-MM-DD — same Intl.DateTimeFormat approach as
  * month-range.ts's currentMonthKey(), extended to the full date since the
@@ -20,13 +27,14 @@ function todayIst(): string {
 
 /** Branch-only, and only through the offer's last day — see
  * offer-leaderboard-popup-gate.tsx for the once-per-day display gate on top
- * of this. */
+ * of this. The /offer-leaderboard page has its own access check and stays
+ * open after the offer ends. */
 export async function getOfferLeaderboardAction(): Promise<OfferLeaderboardResult> {
   const admin = await getCurrentAdmin();
   if (!admin || admin.role !== "branch" || todayIst() > OFFER_END_DATE) {
-    return { show: false, viewerBranch: "", rows: [] };
+    return { show: false, viewerBranch: "", branches: [], dataThrough: null, rows: [] };
   }
 
-  const rows = await getOfferLeaderboard();
-  return { show: true, viewerBranch: admin.branch, rows };
+  const [rows, branches, dataThrough] = await Promise.all([getOfferLeaderboard(), listBranchCodes(), getOfferDataThrough()]);
+  return { show: true, viewerBranch: admin.branch, branches, dataThrough, rows };
 }

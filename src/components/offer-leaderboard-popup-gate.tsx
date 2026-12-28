@@ -1,15 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getOfferLeaderboardAction, type OfferLeaderboardResult } from "@/app/dashboard/offer-leaderboard-actions";
+import { OfferLeaderboardTable } from "./offer-leaderboard-table";
 
 /**
  * "Santa's Jackpot" staff-incentive popup (₹500/treatment, Ceramic Coating +
  * Gloss Body Coating, 2026-12-05 through 2026-12-31) — branch accounts only,
  * shown once per calendar day, same localStorage-gating idiom as
- * HolidayMergePopupGate. Shows the campaign banner plus a company-wide
- * leaderboard of Service Advisors by treatments sold, so branch staff get a
- * sense of competition. Mounted unconditionally in AppShell; harmless no-op
+ * HolidayMergePopupGate. Shows the campaign banner beside the leaderboard of
+ * Service Advisors by treatments sold (own branch first, any branch on
+ * request); /offer-leaderboard is the same table, re-openable any time.
+ * Mounted unconditionally in AppShell; harmless no-op
  * for every non-branch role since getOfferLeaderboardAction returns
  * show: false for them.
  */
@@ -41,58 +44,48 @@ export function OfferLeaderboardPopupGate() {
       });
   }, []);
 
-  if (!result) return null;
+  return result ? <OfferLeaderboardDialog result={result} onClose={() => setResult(null)} /> : null;
+}
 
+export function OfferLeaderboardDialog({ result, onClose }: { result: OfferLeaderboardResult; onClose: () => void }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true">
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
-        {/* eslint-disable-next-line @next/next/no-img-element -- static promo asset, no optimization needed for a one-off campaign banner */}
-        <img src="/promotions/dec2026-ceramic-gloss-incentive.jpg" alt="Earn Awesome Incentive — Santa's Jackpot: ₹500 per Ceramic Coating or Gloss Body Coating treatment, offer valid till 31st Dec '26" className="w-full shrink-0" />
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <h2 className="text-sm font-semibold text-fg">Who&apos;s leading right now</h2>
-          <p className="mt-0.5 text-xs text-fg-muted">Ceramic Coating + Gloss Body Coating conversions, company-wide, since 5 Dec.</p>
-
-          {result.rows.length === 0 ? (
-            <p className="mt-3 text-sm text-fg-muted">No conversions recorded yet — be the first on the board.</p>
-          ) : (
-            <table className="mt-3 w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-border-subtle text-fg-faint">
-                  <th className="py-1.5 pr-2 font-medium">#</th>
-                  <th className="py-1.5 pr-2 font-medium">SA</th>
-                  <th className="py-1.5 pr-2 font-medium">Branch</th>
-                  <th className="py-1.5 pr-2 text-right font-medium">Ceramic</th>
-                  <th className="py-1.5 pr-2 text-right font-medium">Gloss</th>
-                  <th className="py-1.5 text-right font-medium">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.rows.map((row) => {
-                  const isViewerBranch = row.branch === result.viewerBranch;
-                  return (
-                    <tr
-                      key={`${row.branch}-${row.saName}`}
-                      className={`border-b border-border-subtle/60 ${isViewerBranch ? "bg-accent-soft font-semibold text-accent-text" : "text-fg"}`}
-                    >
-                      <td className="py-1.5 pr-2">{row.rank}</td>
-                      <td className="py-1.5 pr-2">{row.saName}</td>
-                      <td className="py-1.5 pr-2">{row.branch}</td>
-                      <td className="py-1.5 pr-2 text-right">{row.ceramicCount}</td>
-                      <td className="py-1.5 pr-2 text-right">{row.glossCount}</td>
-                      <td className="py-1.5 text-right">{row.totalCount}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-labelledby="offer-leaderboard-title">
+      <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+        {/* Below lg the banner and table scroll together; from lg they sit
+         * side by side, so the banner never squeezes the table. */}
+        <div className="min-h-0 flex-1 overflow-y-auto lg:flex lg:overflow-hidden">
+          <div className="flex shrink-0 justify-center bg-surface-2 lg:w-[38%] lg:items-center">
+            {/* eslint-disable-next-line @next/next/no-img-element -- static promo asset, no optimization needed for a one-off campaign banner */}
+            <img
+              src="/promotions/dec2026-ceramic-gloss-incentive.jpg"
+              alt="Earn Awesome Incentive — Santa's Jackpot: ₹500 per Ceramic Coating or Gloss Body Coating treatment, offer valid till 31st Dec '26"
+              className="max-h-[38vh] w-auto max-w-full object-contain lg:max-h-full"
+            />
+          </div>
+          <div className="min-w-0 flex-1 p-4 sm:p-5 lg:overflow-y-auto">
+            <h2 id="offer-leaderboard-title" className="text-lg font-semibold text-fg">Who&apos;s leading right now</h2>
+            <p className="mb-4 mt-0.5 text-sm text-fg-muted">Ceramic Coating + Gloss Body Coating conversions since 5 Dec.</p>
+            <OfferLeaderboardTable
+              rows={result.rows}
+              branches={result.branches}
+              viewerBranch={result.viewerBranch}
+              dataThrough={result.dataThrough}
+            />
+          </div>
         </div>
 
-        <div className="flex shrink-0 justify-end border-t border-border-subtle p-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-border-subtle p-3">
+          <span className="mr-auto text-xs text-fg-subtle">Reopen any time from Offer Leaderboard in the menu.</span>
+          <Link
+            href="/offer-leaderboard"
+            onClick={onClose}
+            className="rounded-md border border-border-strong bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted hover:bg-surface-2"
+          >
+            Open full page
+          </Link>
           <button
             type="button"
-            onClick={() => setResult(null)}
+            onClick={onClose}
             className="rounded-md bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent hover:bg-accent-hover"
           >
             Got it
