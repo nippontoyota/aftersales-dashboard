@@ -11,12 +11,12 @@ import { LiveRefresh } from "./live-refresh";
 
 /** Santa's Jackpot leaderboard as a page of its own (2026-12-28) — branches
  * land on their own branch and can switch to any other; HQ-side accounts
- * land on all branches. */
+ * and regional managers land on all branches. */
 export default async function OfferLeaderboardPage() {
   const admin = await getCurrentAdmin();
   if (!admin) redirect("/login");
   const isBranch = admin.role === "branch" || admin.role === "bp_manager";
-  if (!isBranch && admin.role !== "hq" && admin.role !== "hq_viewer" && admin.role !== "bp_ho") redirect("/");
+  if (!isBranch && admin.role !== "regional" && admin.role !== "hq" && admin.role !== "hq_viewer" && admin.role !== "bp_ho") redirect("/");
 
   const nav = await loadNavState(admin);
   return (
@@ -27,6 +27,9 @@ export default async function OfferLeaderboardPage() {
       isBpHo={admin.role === "bp_ho"}
       isBranch={isBranch}
       isBpManager={admin.role === "bp_manager"}
+      isRegional={admin.role === "regional"}
+      centralNav={admin.role === "regional" && admin.region === "Central"}
+      regionalRmNav={admin.role === "regional" && admin.region !== "Central"}
       identity={adminIdentityLabel(admin)}
       {...nav}
     >

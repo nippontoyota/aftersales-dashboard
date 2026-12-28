@@ -35,7 +35,7 @@ const NAV_ITEMS = [
   // explicit request).
   { href: "/model-wise", label: "Model-wise", key: "model-wise" as const, requiresDashboard: true, companyWide: true, uploadOnly: false, regionalVisible: true, alwaysVisible: false },
   // Santa's Jackpot offer leaderboard (2026-12-28) — the re-openable full
-  // view behind the once-a-day branch popup. HQ-side accounts and branches.
+  // view behind the once-a-day branch popup. HQ-side accounts, branches and regional managers (own navs below).
   { href: "/offer-leaderboard", label: "Offer Leaderboard", key: "offer-leaderboard" as const, requiresDashboard: true, companyWide: true, uploadOnly: false, regionalVisible: true, alwaysVisible: false },
   // alwaysVisible: true — branch admins see their own bills and cancellations
   // regardless of whether the latest date is published (these pages are about
@@ -88,6 +88,7 @@ const CENTRAL_NAV_ITEMS = [
   { href: "/dashboard/central/tkm-targets", label: "TKM Targets", key: "central-tkm-targets" as const },
   { href: "/dashboard/central/sa-analytics", label: "SA Analytics", key: "central-sa-analytics" as const },
   { href: "/model-wise", label: "Model-wise", key: "model-wise" as const },
+  { href: "/offer-leaderboard", label: "Offer Leaderboard", key: "offer-leaderboard" as const },
   { href: "/queries", label: "Queries", key: "queries" as const },
   { href: "/bills", label: "Scrap and Used Oil", key: "bills" as const },
   { href: "/cancellations", label: "Cancellations", key: "cancellations" as const },
@@ -103,6 +104,7 @@ const REGIONAL_RM_NAV_ITEMS = [
   { href: "/dashboard/region/tkm-targets", label: "TKM Targets", key: "region-tkm-targets" as const },
   { href: "/dashboard/region/sa-analytics", label: "SA Analytics", key: "region-sa-analytics" as const },
   { href: "/model-wise", label: "Model-wise", key: "model-wise" as const },
+  { href: "/offer-leaderboard", label: "Offer Leaderboard", key: "offer-leaderboard" as const },
   { href: "/queries", label: "Queries", key: "queries" as const },
   { href: "/bills", label: "Scrap and Used Oil", key: "bills" as const },
   { href: "/cancellations", label: "Cancellations", key: "cancellations" as const },
