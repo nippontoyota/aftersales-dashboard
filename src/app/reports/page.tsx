@@ -8,6 +8,11 @@ import { getCurrentAdmin } from "@/lib/auth";
 import { loadDashboardData, loadNavState } from "@/lib/dashboard-data";
 import { loadReportHolidaySet } from "@/lib/report-holidays/store";
 import { NoDataForDate } from "@/components/no-data-for-date";
+import { buildBranchProductivityRow, buildGroupProductivityRow } from "@/lib/profit-economics";
+import { sundayOffWorkingDaysElapsedInMonth } from "@/lib/reporting-date";
+import { REGIONS } from "@/lib/regions";
+import { BranchProductivitySection } from "../dashboard/branch/branch-productivity-section";
+import { GroupedProductivityTable } from "../dashboard/region-productivity-table";
 import { ReportTable } from "../dashboard/report-table";
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ date?: string; region?: string }> }) {
@@ -59,6 +64,15 @@ async function ReportsContent({
     return <NoDataForDate title="Reports" date={data.date} dates={data.dates} basePath="/reports" />;
   }
 
+  // Same working-day calendar as the branch and CEO views, so utilization matches.
+  const workingDaysElapsed = sundayOffWorkingDaysElapsedInMonth(data.date, holidaySet);
+  const isSingleBranch = data.region !== "All" && !(data.region in REGIONS);
+  const scopeLabel = data.region === "All" ? "All branches" : `${data.region} total`;
+  const productivityRow =
+    isSingleBranch && data.filteredBranches.length === 1
+      ? buildBranchProductivityRow(data.filteredBranches[0], workingDaysElapsed)
+      : buildGroupProductivityRow(scopeLabel, data.filteredBranches, workingDaysElapsed);
+
   return (
     <div className="mx-auto max-w-[1600px] p-6">
       <DashboardPageHeader
@@ -74,7 +88,14 @@ async function ReportsContent({
         isPublished={data.isPublished}
         canPublish={data.canPublish}
         isCompanyScope={data.isCompanyScope}
+        branchOptions={data.report.branches.map((b) => b.branch)}
       />
+      <div className="mt-4 space-y-4">
+        <BranchProductivitySection row={productivityRow} />
+        {!isSingleBranch && (
+          <GroupedProductivityTable branches={data.filteredBranches} workingDaysElapsed={workingDaysElapsed} totalLabel={scopeLabel} />
+        )}
+      </div>
       <div className="mt-4">
         <ReportTable branches={data.filteredBranches} daysSincePrevious={data.report.daysSincePrevious} date={data.date} holidays={holidays} />
       </div>

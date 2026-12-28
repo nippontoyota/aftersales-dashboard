@@ -10,7 +10,8 @@ const TONE_TEXT = { good: "text-good", warn: "text-warn", critical: "text-bad", 
  * same gsBayUtilization/bpBayUtilization/grossProfitPerRo figures the
  * VP/CEO views already show, scoped to just this one branch (2026-12-15, at
  * the user's request: every branch should see its own productivity and
- * Gross Profit breakdown, not just HQ/VP/CEO).
+ * Gross Profit breakdown, not just HQ/VP/CEO). Also used on HQ's Reports
+ * page, where `row` can be a whole company/region (buildGroupProductivityRow).
  */
 export function BranchProductivitySection({ row }: { row: BranchProductivityRow }) {
   const gsTone = achievementTone(row.gs?.utilizationPct ?? null);
@@ -31,7 +32,7 @@ export function BranchProductivitySection({ row }: { row: BranchProductivityRow 
         <div className="mt-2 rounded-xl border border-accent/20 bg-accent-soft/20 p-5 shadow-card">
           <div className="text-[10px] font-semibold uppercase tracking-widest text-fg-subtle">Gross Profit · MTD</div>
           <div className="mt-1.5 text-3xl font-semibold tabular-nums tracking-tighter text-fg">{formatCompactCurrency(row.combinedGrossProfitMtd)}</div>
-          <div className="mt-1 text-[11px] text-fg-faint">GS + BP Gross Profit + TGLOSS Margin + Scrap &amp; Used Oil</div>
+          <div className="mt-1 text-[11px] text-fg-faint">GS + BP Gross Profit + 20% External Sales + TGLOSS Margin + Scrap &amp; Used Oil</div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
           <ProfitTile label="GS Gross Profit" value={row.gsGrossProfitMtd} sub="GS Labour + 20% GS Parts" />

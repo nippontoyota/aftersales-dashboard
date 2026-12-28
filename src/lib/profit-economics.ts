@@ -1,6 +1,6 @@
 import type { HeroSummary } from "./aggregate";
-import { channelGrossProfit, grossProfitPerRo, revenuePerRo } from "./aggregate";
-import { bpBayUtilization, gsBayUtilization, type BayUtilization } from "./bay-capacity";
+import { channelGrossProfit, computeHeroSummary, grossProfitPerRo, revenuePerRo } from "./aggregate";
+import { bpBayUtilization, gsBayUtilization, sumBayUtilization, type BayUtilization } from "./bay-capacity";
 import type { BranchReport } from "./report";
 
 /**
@@ -136,5 +136,27 @@ export function buildBranchProductivityRow(branch: BranchReport, workingDaysElap
     scrapRevenueMtd: branch.scrapRevenueMtd,
     usedOilRevenueMtd: branch.usedOilRevenueMtd,
     totalRevenueMtd: branch.totalRevenueStreamMtd,
+  };
+}
+
+/** The same row for a whole group of branches (company or region) — every
+ * ratio is summed-then-divided, matching the CEO dashboard's group figures.
+ * `label` fills the row's `branch` field. */
+export function buildGroupProductivityRow(label: string, branches: BranchReport[], workingDaysElapsed: number): BranchProductivityRow {
+  const hero = computeHeroSummary(branches);
+  const profit = computeProfitBreakdown(hero);
+  return {
+    branch: label,
+    gs: sumBayUtilization(branches.map((b) => gsBayUtilization(b.branch, b.gusRoMtd, workingDaysElapsed))),
+    bp: sumBayUtilization(branches.map((b) => bpBayUtilization(b.branch, b.bpuRoMtd, workingDaysElapsed))),
+    gsGrossProfitMtd: channelGrossProfit(hero.gusLabourMtd, hero.gusPartsMtd),
+    bpGrossProfitMtd: channelGrossProfit(hero.bpuLabourMtd, hero.bpuPartsMtd),
+    gsGrossProfitPerRo: profit.gsGrossProfitPerRo,
+    bpGrossProfitPerRo: profit.bpGrossProfitPerRo,
+    combinedGrossProfitMtd: profit.grossProfitMtd,
+    blendedGrossProfitPerRo: profit.blendedGrossProfitPerRo,
+    scrapRevenueMtd: hero.scrapRevenueMtd ?? 0,
+    usedOilRevenueMtd: hero.usedOilRevenueMtd ?? 0,
+    totalRevenueMtd: hero.totalRevenueStreamMtd,
   };
 }
