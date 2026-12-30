@@ -53,7 +53,7 @@ async function Leaderboard({ viewerBranch }: { viewerBranch: string | null }) {
         </div>
         <LiveRefresh checkedAt={checkedAt} />
       </header>
-      <OfferLeaderboardTable rows={rows} branches={branches} viewerBranch={viewerBranch} dataThrough={dataThrough} />
+      <OfferLeaderboardTable rows={rows} branches={branches} viewerBranch={viewerBranch} dataThrough={dataThrough} showDownload />
     </div>
   );
 }

@@ -19,12 +19,15 @@ export function OfferLeaderboardTable({
   branches,
   viewerBranch: accountBranch,
   dataThrough,
+  showDownload = false,
 }: {
   rows: OfferLeaderboardRow[];
   branches: string[];
   /** null for HQ-side viewers, who have no branch of their own. */
   viewerBranch: string | null;
   dataThrough: string | null;
+  /** Excel download of whichever branch is picked — full page only. */
+  showDownload?: boolean;
 }) {
   // CO01C/CO01D have logins but aren't listed branches — they get All.
   const viewerBranch = accountBranch && branches.includes(accountBranch) ? accountBranch : null;
@@ -71,6 +74,14 @@ export function OfferLeaderboardTable({
         <span className="text-xs text-fg-subtle">
           {dataThrough ? `Labour sales uploaded up to ${formatDay(dataThrough)}` : "No labour sales uploaded yet"}
         </span>
+        {showDownload && shown.length > 0 ? (
+          <a
+            href={`/api/offer-leaderboard/export${branch === ALL ? "" : `?branch=${branch}`}`}
+            className="ml-auto inline-flex h-8 items-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-fg-muted hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            Download Excel
+          </a>
+        ) : null}
       </div>
 
       <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
