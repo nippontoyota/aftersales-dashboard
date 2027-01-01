@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { pool } from "@/lib/db";
+import { isActionableReferral } from "@/lib/bp-referrals/actionable";
 
 export async function POST(req: Request) {
   try {
@@ -20,6 +21,15 @@ export async function POST(req: Request) {
     } = data;
 
     console.log("Received B&P Referral Webhook:", data);
+
+    // 200, not an error, so the bot doesn't treat the skip as a failed delivery and retry.
+    if (!isActionableReferral({ vehicle_reg_no, customer_phone, vehicle_image_url })) {
+      console.warn("Skipped B&P referral with no reg no, phone or photo from employee:", referring_employee_id);
+      return NextResponse.json(
+        { success: true, skipped: true, message: "Referral skipped: no reg no, phone or photo" },
+        { status: 200 },
+      );
+    }
 
     try {
       await pool.query(
